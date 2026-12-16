@@ -1,3 +1,4 @@
+import os
 import sys
 import socket
 import logging
@@ -68,15 +69,20 @@ app.include_router(router)
 if __name__ == "__main__":
     import uvicorn
 
-    if _port_is_in_use(BACKEND_HOST, BACKEND_PORT):
+    render_port = os.getenv("PORT")
+    host = os.getenv("HOST", "0.0.0.0" if render_port else BACKEND_HOST)
+    port = int(render_port or BACKEND_PORT)
+    reload_enabled = render_port is None
+
+    if reload_enabled and _port_is_in_use(host, port):
         raise SystemExit(
-            f"Port {BACKEND_PORT} on {BACKEND_HOST} is already in use. "
+            f"Port {port} on {host} is already in use. "
             "Stop the existing backend process or start only one launcher."
         )
 
     uvicorn.run(
         "backend.app.main:app",
-        host=BACKEND_HOST,
-        port=BACKEND_PORT,
-        reload=True,
+        host=host,
+        port=port,
+        reload=reload_enabled,
     )
