@@ -201,6 +201,23 @@ export async function resetPasswordWithOtp(payload) {
   });
 }
 
+export function getGoogleLoginUrl(origin) {
+  const apiBaseUrl = getApiBaseUrl();
+  const targetOrigin = origin || (typeof window !== "undefined" ? window.location.origin : "");
+  const query = targetOrigin ? `?origin=${encodeURIComponent(targetOrigin)}` : "";
+  return `${apiBaseUrl}/auth/google/login${query}`;
+}
+
+export async function exchangeGoogleOAuthCode(code) {
+  return request("/auth/google/exchange", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ code }),
+  });
+}
+
 export async function logoutUser() {
   return request("/auth/logout", {
     method: "POST",

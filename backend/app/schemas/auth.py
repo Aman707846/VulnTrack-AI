@@ -75,3 +75,7 @@ class ResetPasswordRequest(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+class GoogleOAuthExchangeRequest(BaseModel):
+    code: str

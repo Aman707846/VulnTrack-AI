@@ -1,6 +1,10 @@
 from datetime import datetime, timedelta, timezone
+import os
+import secrets
+import urllib.parse
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -14,6 +18,7 @@ from backend.app.models.role import Role, RoleCode
 from backend.app.models.user import User
 from backend.app.schemas.auth import (
     ForgotPasswordRequest,
+    GoogleOAuthExchangeRequest,
     LoginRequest,
     LoginResponse,
     LogoutResponse,
@@ -35,6 +40,17 @@ from backend.app.services.email_service import (
     send_registration_welcome_email,
     validate_real_email,
     verify_otp_hash,
+)
+from backend.app.services.google_oauth import (
+    GoogleOAuthConfigError,
+    GoogleOAuthError,
+    build_google_authorize_url,
+    create_oauth_exchange_token,
+    create_oauth_state_token,
+    exchange_code_for_google_user,
+    get_google_oauth_config,
+    verify_oauth_exchange_token,
+    verify_oauth_state_token,
 )
 from backend.app.services.organization_service import resolve_user_organization
 from backend.app.services.rbac_service import get_default_role_for_registration, get_user, seed_default_roles
@@ -479,3 +495,134 @@ def logout(
 @router.get("/me", response_model=UserResponse)
 def read_current_user(current_user: User = Depends(get_current_user)) -> User:
     return current_user
+
+
+def _resolve_google_redirect_uri(request: Request) -> str:
+    configured = (os.getenv("GOOGLE_REDIRECT_URI") or "").strip()
+    if configured:
+        return configured
+    return str(request.url_for("google_oauth_callback"))
+
+
+def _resolve_frontend_origin(requested_origin: str | None) -> str:
+    fallback = (os.getenv("FRONTEND_URL") or "http://localhost:3000").strip().rstrip("/")
+    candidate = (requested_origin or "").strip().rstrip("/")
+    if candidate.startswith(("http://", "https://")):
+        return candidate
+    return fallback
+
+
+@router.get("/google/login")
+def google_oauth_login(
+    request: Request,
+    origin: str | None = Query(default=None),
+) -> RedirectResponse:
+    frontend_origin = _resolve_frontend_origin(origin)
+    try:
+        client_id, _ = get_google_oauth_config()
+    except GoogleOAuthConfigError as exc:
+        error_param = urllib.parse.urlencode({"error": str(exc)})
+        return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{error_param}", status_code=302)
+
+    redirect_uri = _resolve_google_redirect_uri(request)
+    state = create_oauth_state_token(frontend_origin=frontend_origin)
+    auth_url = build_google_authorize_url(
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        state=state,
+    )
+    return RedirectResponse(url=auth_url, status_code=302)
+
+
+@router.get("/google/callback", name="google_oauth_callback")
+def google_oauth_callback(
+    request: Request,
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    frontend_origin = _resolve_frontend_origin(None)
+    if state:
+        try:
+            state_payload = verify_oauth_state_token(state)
+            frontend_origin = _resolve_frontend_origin(state_payload.get("frontend_origin"))
+        except (ValueError, GoogleOAuthError):
+            error_param = urllib.parse.urlencode({"error": "Invalid or expired Google OAuth state."})
+            return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{error_param}", status_code=302)
+
+    if error:
+        error_param = urllib.parse.urlencode({"error": f"Google sign-in cancelled: {error}"})
+        return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{error_param}", status_code=302)
+
+    if not code or not state:
+        error_param = urllib.parse.urlencode({"error": "Missing Google OAuth authorization code."})
+        return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{error_param}", status_code=302)
+
+    try:
+        client_id, client_secret = get_google_oauth_config()
+        redirect_uri = _resolve_google_redirect_uri(request)
+        google_profile = exchange_code_for_google_user(
+            code=code,
+            client_id=client_id,
+            client_secret=client_secret,
+            redirect_uri=redirect_uri,
+        )
+    except (GoogleOAuthConfigError, GoogleOAuthError) as exc:
+        error_param = urllib.parse.urlencode({"error": str(exc)})
+        return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{error_param}", status_code=302)
+
+    email = google_profile["email"]
+    user = db.scalar(
+        select(User)
+        .options(selectinload(User.organization), selectinload(User.role))
+        .where(User.email == email)
+    )
+    if user is None:
+        user = _create_user_account(
+            db,
+            email=email,
+            password_hash_value=hash_password(secrets.token_urlsafe(32)),
+            role_code=None,
+            organization_id=None,
+            organization_name=None,
+            industry=None,
+            company_size=None,
+            department=None,
+        )
+        try:
+            send_registration_welcome_email(to_email=email)
+        except EmailDeliveryError:
+            pass
+
+    exchange_token = create_oauth_exchange_token(user_id=user.id, email=user.email)
+    query = urllib.parse.urlencode({"code": exchange_token})
+    return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{query}", status_code=302)
+
+
+@router.post("/google/exchange", response_model=LoginResponse)
+def google_oauth_exchange(
+    payload: GoogleOAuthExchangeRequest,
+    db: Session = Depends(get_db),
+) -> LoginResponse:
+    try:
+        claims = verify_oauth_exchange_token(payload.code)
+        user_id = int(claims["sub"])
+    except (ValueError, GoogleOAuthError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+
+    user = db.scalar(
+        select(User)
+        .options(selectinload(User.organization), selectinload(User.role))
+        .where(User.id == user_id)
+    )
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    tokens = issue_session_tokens(db, user)
+    return LoginResponse(
+        message="Google login successful.",
+        access_token=tokens.access_token,
+        refresh_token=tokens.refresh_token,
+        user=UserResponse.model_validate(user),
+    )
