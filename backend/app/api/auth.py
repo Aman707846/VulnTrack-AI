@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
@@ -6,15 +8,33 @@ from sqlalchemy.orm import Session, selectinload
 from backend.app.core.authorization import get_current_user
 from backend.app.core.security import hash_password, verify_password
 from backend.app.db.session import get_db
+from backend.app.models.auth_session import RefreshToken
+from backend.app.models.email_otp import EmailOtp
 from backend.app.models.role import Role, RoleCode
 from backend.app.models.user import User
 from backend.app.schemas.auth import (
+    ForgotPasswordRequest,
     LoginRequest,
     LoginResponse,
     LogoutResponse,
+    MessageResponse,
+    OtpDispatchResponse,
     RefreshResponse,
+    RegisterOtpVerifyRequest,
     RegisterRequest,
+    ResetPasswordRequest,
     UserResponse,
+)
+from backend.app.services.email_service import (
+    EmailDeliveryError,
+    generate_otp_code,
+    hash_otp_code,
+    send_password_reset_confirmation_email,
+    send_password_reset_otp_email,
+    send_registration_otp_email,
+    send_registration_welcome_email,
+    validate_real_email,
+    verify_otp_hash,
 )
 from backend.app.services.organization_service import resolve_user_organization
 from backend.app.services.rbac_service import get_default_role_for_registration, get_user, seed_default_roles
@@ -43,9 +63,28 @@ def has_super_admin_account(db: Session) -> bool:
     )
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
-    email = normalize_email(payload.email)
+OTP_EXPIRY_MINUTES = 10
+MAX_OTP_ATTEMPTS = 5
+PURPOSE_REGISTER = "register"
+PURPOSE_PASSWORD_RESET = "password_reset"
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _create_user_account(
+    db: Session,
+    *,
+    email: str,
+    password_hash_value: str,
+    role_code: RoleCode | None,
+    organization_id: int | None,
+    organization_name: str | None,
+    industry: str | None,
+    company_size: str | None,
+    department: str | None,
+) -> User:
     existing_user = db.scalar(select(User).where(User.email == email))
     if existing_user:
         raise HTTPException(
@@ -54,7 +93,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
         )
 
     seed_default_roles(db)
-    requested_role_code = payload.role_code.value if payload.role_code else None
+    requested_role_code = role_code.value if role_code else None
     if requested_role_code == RoleCode.SUPER_ADMIN.value and has_super_admin_account(db):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -70,18 +109,18 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
                 detail="Selected role is unavailable.",
             )
 
-    organization_name = payload.organization_name.strip() if payload.organization_name else None
+    clean_org_name = organization_name.strip() if organization_name else None
     is_super_admin_registration = requested_role_code == RoleCode.SUPER_ADMIN.value
-    if is_super_admin_registration and not organization_name:
-        organization_name = "Platform Administration"
+    if is_super_admin_registration and not clean_org_name:
+        clean_org_name = "Platform Administration"
 
-    organization_description = payload.organization_name.strip() if payload.organization_name else None
-    if payload.industry or payload.company_size:
+    organization_description = clean_org_name
+    if industry or company_size:
         details: list[str] = []
-        if payload.industry:
-            details.append(f"Industry: {payload.industry.strip()}")
-        if payload.company_size:
-            details.append(f"Company size: {payload.company_size.strip()}")
+        if industry:
+            details.append(f"Industry: {industry.strip()}")
+        if company_size:
+            details.append(f"Company size: {company_size.strip()}")
         organization_description = " | ".join(details) if details else organization_description
     elif is_super_admin_registration:
         organization_description = "Platform-wide governance workspace for system operators."
@@ -90,12 +129,12 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
     try:
         organization = resolve_user_organization(
             db,
-            organization_id=payload.organization_id,
-            organization_name=organization_name,
+            organization_id=organization_id,
+            organization_name=clean_org_name,
             user_email=email,
             description=organization_description if (is_owner_registration or is_super_admin_registration) else None,
-            industry=payload.industry if is_owner_registration else None,
-            company_size=payload.company_size if is_owner_registration else None,
+            industry=industry if is_owner_registration else None,
+            company_size=company_size if is_owner_registration else None,
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -107,16 +146,266 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
 
     user = User(
         email=email,
-        password_hash=hash_password(payload.password),
+        password_hash=password_hash_value,
         organization_id=organization.id,
         role_id=role.id,
-        department=payload.department.strip() if payload.department else None,
+        department=department.strip() if department else None,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
-    fresh_user = get_user(db, user.id)
-    return fresh_user or user
+    return get_user(db, user.id) or user
+
+
+def _issue_email_otp(
+    db: Session,
+    *,
+    email: str,
+    purpose: str,
+    payload: dict | None = None,
+) -> str:
+    previous_otps = db.scalars(
+        select(EmailOtp).where(
+            EmailOtp.email == email,
+            EmailOtp.purpose == purpose,
+            EmailOtp.used.is_(False),
+        )
+    ).all()
+    for otp_record in previous_otps:
+        otp_record.used = True
+
+    otp_code = generate_otp_code()
+    record = EmailOtp(
+        email=email,
+        purpose=purpose,
+        otp_hash=hash_otp_code(email, purpose, otp_code),
+        payload=payload,
+        expires_at=_utc_now() + timedelta(minutes=OTP_EXPIRY_MINUTES),
+    )
+    db.add(record)
+    db.commit()
+    return otp_code
+
+
+def _verify_email_otp(db: Session, *, email: str, purpose: str, otp_code: str) -> EmailOtp:
+    record = db.scalar(
+        select(EmailOtp)
+        .where(
+            EmailOtp.email == email,
+            EmailOtp.purpose == purpose,
+            EmailOtp.used.is_(False),
+        )
+        .order_by(EmailOtp.created_at.desc(), EmailOtp.id.desc())
+    )
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active OTP found. Please request a new verification code.",
+        )
+
+    expires_at = record.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if _utc_now() > expires_at:
+        record.used = True
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP has expired. Please request a new code.",
+        )
+
+    if record.attempts >= MAX_OTP_ATTEMPTS:
+        record.used = True
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many invalid OTP attempts. Please request a new code.",
+        )
+
+    if not verify_otp_hash(email, purpose, otp_code, record.otp_hash):
+        record.attempts += 1
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid OTP code.",
+        )
+
+    record.used = True
+    db.commit()
+    return record
+
+
+@router.post("/register/request-otp", response_model=OtpDispatchResponse)
+def request_register_otp(payload: RegisterRequest, db: Session = Depends(get_db)) -> OtpDispatchResponse:
+    try:
+        email = validate_real_email(payload.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    if len(payload.password or "") < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password must be at least 8 characters long.",
+        )
+
+    if db.scalar(select(User.id).where(User.email == email)) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User with this email already exists.",
+        )
+
+    seed_default_roles(db)
+    requested_role_code = payload.role_code.value if payload.role_code else None
+    if requested_role_code == RoleCode.SUPER_ADMIN.value and has_super_admin_account(db):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A super admin account already exists.",
+        )
+
+    pending_payload = {
+        "password_hash": hash_password(payload.password),
+        "role_code": requested_role_code,
+        "organization_id": payload.organization_id,
+        "organization_name": payload.organization_name,
+        "industry": payload.industry,
+        "company_size": payload.company_size,
+        "department": payload.department,
+    }
+    otp_code = _issue_email_otp(
+        db,
+        email=email,
+        purpose=PURPOSE_REGISTER,
+        payload=pending_payload,
+    )
+    try:
+        send_registration_otp_email(to_email=email, otp_code=otp_code)
+    except EmailDeliveryError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+    return OtpDispatchResponse(
+        message=f"Verification OTP sent to {email}. Check your inbox (and spam folder).",
+        email=email,
+        expires_in_minutes=OTP_EXPIRY_MINUTES,
+    )
+
+
+@router.post("/register/verify-otp", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def verify_register_otp(payload: RegisterOtpVerifyRequest, db: Session = Depends(get_db)) -> User:
+    try:
+        email = validate_real_email(payload.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    otp_record = _verify_email_otp(
+        db,
+        email=email,
+        purpose=PURPOSE_REGISTER,
+        otp_code=payload.otp_code,
+    )
+    saved = otp_record.payload or {}
+    role_value = saved.get("role_code")
+    role_enum = RoleCode(role_value) if role_value else None
+
+    user = _create_user_account(
+        db,
+        email=email,
+        password_hash_value=saved["password_hash"],
+        role_code=role_enum,
+        organization_id=saved.get("organization_id"),
+        organization_name=saved.get("organization_name"),
+        industry=saved.get("industry"),
+        company_size=saved.get("company_size"),
+        department=saved.get("department"),
+    )
+    try:
+        send_registration_welcome_email(to_email=email)
+    except EmailDeliveryError:
+        pass
+    return user
+
+
+@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
+    email = normalize_email(payload.email)
+    return _create_user_account(
+        db,
+        email=email,
+        password_hash_value=hash_password(payload.password),
+        role_code=payload.role_code,
+        organization_id=payload.organization_id,
+        organization_name=payload.organization_name,
+        industry=payload.industry,
+        company_size=payload.company_size,
+        department=payload.department,
+    )
+
+
+@router.post("/forgot-password", response_model=OtpDispatchResponse)
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)) -> OtpDispatchResponse:
+    try:
+        email = validate_real_email(payload.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No registered account found for this email. Only registered users can reset their password.",
+        )
+
+    otp_code = _issue_email_otp(db, email=email, purpose=PURPOSE_PASSWORD_RESET)
+    try:
+        send_password_reset_otp_email(to_email=email, otp_code=otp_code)
+    except EmailDeliveryError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+    return OtpDispatchResponse(
+        message=f"Password reset OTP sent to registered email {email}.",
+        email=email,
+        expires_in_minutes=OTP_EXPIRY_MINUTES,
+    )
+
+
+@router.post("/reset-password", response_model=MessageResponse)
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> MessageResponse:
+    try:
+        email = validate_real_email(payload.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No registered account found for this email.",
+        )
+
+    _verify_email_otp(
+        db,
+        email=email,
+        purpose=PURPOSE_PASSWORD_RESET,
+        otp_code=payload.otp_code,
+    )
+
+    user.password_hash = hash_password(payload.new_password)
+    active_tokens = db.scalars(
+        select(RefreshToken).where(
+            RefreshToken.user_id == user.id,
+            RefreshToken.revoked_at.is_(None),
+        )
+    ).all()
+    now = _utc_now()
+    for token in active_tokens:
+        token.revoked_at = now
+    db.commit()
+
+    try:
+        send_password_reset_confirmation_email(to_email=email)
+    except EmailDeliveryError:
+        pass
+
+    return MessageResponse(message="Password updated successfully. You can now sign in with your new password.")
 
 
 @router.post("/login", response_model=LoginResponse)

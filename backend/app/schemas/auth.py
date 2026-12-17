@@ -50,3 +50,28 @@ class RefreshResponse(LoginResponse):
 
 class LogoutResponse(BaseModel):
     message: str
+
+
+class OtpDispatchResponse(BaseModel):
+    message: str
+    email: str
+    expires_in_minutes: int = 10
+
+
+class RegisterOtpVerifyRequest(BaseModel):
+    email: str
+    otp_code: str = Field(min_length=6, max_length=6)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    otp_code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class MessageResponse(BaseModel):
+    message: str

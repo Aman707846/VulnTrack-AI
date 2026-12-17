@@ -161,6 +161,46 @@ export async function registerUser(payload) {
   });
 }
 
+export async function requestRegisterOtp(payload) {
+  return request("/auth/register/request-otp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function verifyRegisterOtp(payload) {
+  return request("/auth/register/verify-otp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function requestPasswordResetOtp(payload) {
+  return request("/auth/forgot-password", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resetPasswordWithOtp(payload) {
+  return request("/auth/reset-password", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function logoutUser() {
   return request("/auth/logout", {
     method: "POST",

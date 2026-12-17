@@ -1,4 +1,5 @@
 from backend.app.models.auth_session import RefreshToken
+from backend.app.models.email_otp import EmailOtp
 from backend.app.models.scan import Scan
 from backend.app.models.scan_result import ScanResult
 from backend.app.models.malware_intelligence import FileHash, HashAnalysisHistory, TrustedVendor
@@ -18,6 +19,7 @@ from backend.app.models.vulnerability import Vulnerability
 __all__ = [
     "User",
     "RefreshToken",
+    "EmailOtp",
     "Organization",
     "Role",
     "RoleCode",

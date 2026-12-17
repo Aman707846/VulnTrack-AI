@@ -3,10 +3,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowRight, Lock, ShieldCheck, Sparkles, UserPlus } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, KeyRound, Lock, MailCheck, ShieldCheck, Sparkles, UserPlus } from "lucide-react";
 
 import { primaryButtonClassName, secondaryButtonClassName } from "@/app/components/ui";
-import { loginUser, registerUser } from "@/lib/api";
+import {
+  loginUser,
+  requestPasswordResetOtp,
+  requestRegisterOtp,
+  resetPasswordWithOtp,
+  verifyRegisterOtp,
+} from "@/lib/api";
 import {
   getRegistrationRoleConfig,
   getWorkspacePathForRole,
@@ -22,6 +28,8 @@ function cx(...values) {
 const initialForm = {
   email: "",
   password: "",
+  otp_code: "",
+  new_password: "",
   role_code: "USER",
   organization_name: "",
   department: "",
@@ -67,6 +75,8 @@ export default function AuthPortal({ mode = "login" }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [otpStage, setOtpStage] = useState(false);
 
   const selectedRole = useMemo(
     () => getRegistrationRoleConfig(form.role_code),
@@ -105,7 +115,11 @@ export default function AuthPortal({ mode = "login" }) {
 
     const registered = searchParams.get("registered");
     if (registered === "1") {
-      setNotice("Registration complete. Sign in with your new credentials.");
+      setNotice("Email verified and registration complete. Sign in with your new credentials.");
+    }
+    const reset = searchParams.get("reset");
+    if (reset === "1") {
+      setNotice("Password updated successfully. Sign in with your new password.");
     }
   }, [mode, searchParams]);
 
@@ -115,14 +129,54 @@ export default function AuthPortal({ mode = "login" }) {
 
   const copy = mode === "login" ? loginHighlights : registerHighlights;
   const title =
-    mode === "login" ? "Secure login" : "Create a role-aware SaaS account";
+    mode === "login"
+      ? "Secure login"
+      : mode === "reset"
+        ? "Reset your password"
+        : "Create a role-aware SaaS account";
   const subtitle =
     mode === "login"
       ? "Sign in with email and password only. Sessions persist through a long-lived refresh token, and the backend routes you to the correct workspace."
-      : "Choose a role, complete the dynamic fields, and provision the organization metadata needed for your workspace.";
+      : mode === "reset"
+        ? "Enter your registered email or Gmail to receive a 6-digit OTP verification code, then set a new password."
+        : "Choose a role, verify your real email with a 6-digit OTP, and provision your workspace.";
 
   function updateField(name, value) {
     setForm((current) => ({ ...current, [name]: value }));
+  }
+
+  function buildRegistrationPayload() {
+    const payload = {
+      email: form.email,
+      password: form.password,
+      role_code: form.role_code,
+    };
+    for (const field of selectedRole.fields) {
+      const rawValue = String(form[field.name] ?? "").trim();
+      if (rawValue) {
+        payload[field.name] = rawValue;
+      }
+    }
+    return payload;
+  }
+
+  async function handleResendOtp() {
+    setLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      if (mode === "reset") {
+        const res = await requestPasswordResetOtp({ email: form.email });
+        setNotice(res.message);
+      } else {
+        const res = await requestRegisterOtp(buildRegistrationPayload());
+        setNotice(res.message);
+      }
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleSubmit(event) {
@@ -142,21 +196,34 @@ export default function AuthPortal({ mode = "login" }) {
         return;
       }
 
-      const payload = {
-        email: form.email,
-        password: form.password,
-        role_code: form.role_code,
-      };
-
-      for (const field of selectedRole.fields) {
-        const rawValue = String(form[field.name] ?? "").trim();
-        if (rawValue) {
-          payload[field.name] = rawValue;
+      if (mode === "reset") {
+        if (!otpStage) {
+          const res = await requestPasswordResetOtp({ email: form.email });
+          setOtpStage(true);
+          setNotice(res.message);
+          return;
         }
+        await resetPasswordWithOtp({
+          email: form.email,
+          otp_code: form.otp_code.trim(),
+          new_password: form.new_password,
+        });
+        router.replace("/login?reset=1");
+        return;
       }
 
-      const user = await registerUser(payload);
-      setNotice(`Account created for ${user.email}. Redirecting to login...`);
+      if (!otpStage) {
+        const res = await requestRegisterOtp(buildRegistrationPayload());
+        setOtpStage(true);
+        setNotice(res.message);
+        return;
+      }
+
+      const user = await verifyRegisterOtp({
+        email: form.email,
+        otp_code: form.otp_code.trim(),
+      });
+      setNotice(`Account verified for ${user.email}. Redirecting to login...`);
       router.replace("/login?registered=1");
     } catch (requestError) {
       setError(requestError.message);
@@ -303,20 +370,22 @@ export default function AuthPortal({ mode = "login" }) {
           <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent" />
           <div className="mb-6">
             <div className="text-[0.72rem] font-bold uppercase tracking-[0.22em] text-[#9fb4ff]">
-              {mode === "login" ? "Access Session" : "Provision Account"}
+              {mode === "login" ? "Access Session" : mode === "reset" ? "Account Recovery" : "Provision Account"}
             </div>
             <h2 className="mt-2 text-[clamp(1.9rem,3vw,2.7rem)] font-semibold tracking-[-0.04em] text-white">
-              {mode === "login" ? "Sign in" : "Register"}
+              {mode === "login" ? "Sign in" : mode === "reset" ? "Reset password" : "Register"}
             </h2>
             <p className="mt-3 max-w-[58ch] text-sm leading-7 text-[#a9b8da]">
               {mode === "login"
                 ? "Use the email and password registered to your account. Workspace access is derived from the JWT session."
-                : "Complete the role-specific fields below. The app will capture tenant metadata and route the new account back to login."}
+                : mode === "reset"
+                  ? "Only registered accounts can request a password reset OTP."
+                  : "Enter a valid email or Gmail. You will verify it with a 6-digit OTP before your account is activated."}
             </p>
           </div>
 
           <form className="grid gap-4" onSubmit={handleSubmit}>
-            {mode === "register" ? (
+            {mode === "register" && !otpStage ? (
               <div className="grid gap-2">
                 <label htmlFor="role_code" className="text-[0.78rem] font-bold uppercase tracking-[0.18em] text-[#cfd9ff]">
                   Role
@@ -347,39 +416,64 @@ export default function AuthPortal({ mode = "login" }) {
 
             <div className="grid gap-2">
               <label htmlFor="email" className="text-[0.78rem] font-bold uppercase tracking-[0.18em] text-[#cfd9ff]">
-                Email
+                Email / Gmail
               </label>
               <input
                 id="email"
                 name="email"
                 type="email"
                 required
+                disabled={otpStage}
                 autoComplete="email"
-                placeholder="analyst@company.com"
-                className="w-full rounded-2xl border border-white/10 bg-[rgba(7,11,22,0.72)] px-4 py-3.5 text-white outline-none transition duration-200 placeholder:text-slate-500 focus:border-[rgba(120,158,255,0.45)] focus:shadow-[0_0_0_4px_rgba(120,158,255,0.14)]"
+                placeholder="yourname@gmail.com"
+                className="w-full rounded-2xl border border-white/10 bg-[rgba(7,11,22,0.72)] px-4 py-3.5 text-white outline-none transition duration-200 placeholder:text-slate-500 focus:border-[rgba(120,158,255,0.45)] focus:shadow-[0_0_0_4px_rgba(120,158,255,0.14)] disabled:opacity-65"
                 value={form.email}
                 onChange={(event) => updateField("email", event.target.value)}
               />
             </div>
 
-            <div className="grid gap-2">
-              <label htmlFor="password" className="text-[0.78rem] font-bold uppercase tracking-[0.18em] text-[#cfd9ff]">
-                Password
-              </label>
-              <input
-                id="password"
-                name="password"
-                type="password"
-                required
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
-                placeholder={mode === "login" ? "Enter your password" : "Create a strong password"}
-                className="w-full rounded-2xl border border-white/10 bg-[rgba(7,11,22,0.72)] px-4 py-3.5 text-white outline-none transition duration-200 placeholder:text-slate-500 focus:border-[rgba(120,158,255,0.45)] focus:shadow-[0_0_0_4px_rgba(120,158,255,0.14)]"
-                value={form.password}
-                onChange={(event) => updateField("password", event.target.value)}
-              />
-            </div>
+            {mode !== "reset" && !otpStage ? (
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="password" className="text-[0.78rem] font-bold uppercase tracking-[0.18em] text-[#cfd9ff]">
+                    Password
+                  </label>
+                  {mode === "login" ? (
+                    <button
+                      type="button"
+                      onClick={() => router.push("/forgot-password")}
+                      className="text-xs font-medium text-[#9fb4ff] hover:text-white"
+                    >
+                      Forgot password?
+                    </button>
+                  ) : null}
+                </div>
+                <div className="relative">
+                  <input
+                    id="password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={mode === "register" ? 8 : undefined}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    placeholder={mode === "login" ? "Enter your password" : "Create a strong password (min 8 chars)"}
+                    className="w-full rounded-2xl border border-white/10 bg-[rgba(7,11,22,0.72)] px-4 py-3.5 pr-12 text-white outline-none transition duration-200 placeholder:text-slate-500 focus:border-[rgba(120,158,255,0.45)] focus:shadow-[0_0_0_4px_rgba(120,158,255,0.14)]"
+                    value={form.password}
+                    onChange={(event) => updateField("password", event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#9fb4ff] hover:bg-white/10 hover:text-white"
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
-            {mode === "register"
+            {mode === "register" && !otpStage
               ? selectedRole.fields.map((field) => (
                   <div key={field.name} className="grid gap-2">
                     <label
@@ -403,13 +497,93 @@ export default function AuthPortal({ mode = "login" }) {
                 ))
               : null}
 
+            {otpStage && (mode === "register" || mode === "reset") ? (
+              <div className="grid gap-4 rounded-2xl border border-[rgba(120,158,255,0.22)] bg-white/4 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#9fb4ff]">
+                  {mode === "reset" ? <KeyRound size={15} /> : <MailCheck size={15} />}
+                  Enter 6-digit OTP sent to {form.email}
+                </div>
+                <div className="grid gap-2">
+                  <label htmlFor="otp_code" className="text-[0.78rem] font-bold uppercase tracking-[0.18em] text-[#cfd9ff]">
+                    OTP Code
+                  </label>
+                  <input
+                    id="otp_code"
+                    name="otp_code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    placeholder="123456"
+                    className="w-full rounded-2xl border border-white/10 bg-[rgba(7,11,22,0.72)] px-4 py-3.5 text-center text-lg font-semibold tracking-[0.35em] text-white outline-none transition duration-200 placeholder:tracking-normal placeholder:text-slate-500 focus:border-[rgba(120,158,255,0.45)]"
+                    value={form.otp_code}
+                    onChange={(event) => updateField("otp_code", event.target.value.replace(/\D/g, "").slice(0, 6))}
+                  />
+                </div>
+
+                {mode === "reset" ? (
+                  <div className="grid gap-2">
+                    <label htmlFor="new_password" className="text-[0.78rem] font-bold uppercase tracking-[0.18em] text-[#cfd9ff]">
+                      New Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="new_password"
+                        name="new_password"
+                        type={showPassword ? "text" : "password"}
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        placeholder="Enter new password (min 8 chars)"
+                        className="w-full rounded-2xl border border-white/10 bg-[rgba(7,11,22,0.72)] px-4 py-3.5 pr-12 text-white outline-none transition duration-200 placeholder:text-slate-500 focus:border-[rgba(120,158,255,0.45)]"
+                        value={form.new_password}
+                        onChange={(event) => updateField("new_password", event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#9fb4ff] hover:bg-white/10 hover:text-white"
+                      >
+                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleResendOtp}
+                    className="font-semibold text-[#9fb4ff] hover:text-white disabled:opacity-50"
+                  >
+                    Resend OTP
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      setOtpStage(false);
+                      updateField("otp_code", "");
+                      setError("");
+                      setNotice("");
+                    }}
+                    className="text-vt-muted hover:text-white"
+                  >
+                    Change email
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             {error ? (
               <div className="rounded-2xl border border-[rgba(248,113,113,0.28)] bg-[rgba(248,113,113,0.12)] px-4 py-3 text-sm leading-7 text-[#ffe4e6]">
                 {error}
               </div>
             ) : null}
 
-            {notice && mode === "register" ? (
+            {notice && mode !== "login" ? (
               <div className="rounded-2xl border border-[rgba(96,165,250,0.24)] bg-[rgba(59,130,246,0.12)] px-4 py-3 text-sm leading-7 text-[#e5eeff]">
                 {notice}
               </div>
@@ -417,7 +591,17 @@ export default function AuthPortal({ mode = "login" }) {
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button className={primaryButtonClassName} type="submit" disabled={loading}>
-                {loading ? "Working..." : mode === "login" ? "Enter workspace" : "Create account"}
+                {loading
+                  ? "Working..."
+                  : mode === "login"
+                    ? "Enter workspace"
+                    : mode === "reset"
+                      ? otpStage
+                        ? "Reset password"
+                        : "Send reset OTP"
+                      : otpStage
+                        ? "Verify OTP & create account"
+                        : "Send verification OTP"}
               </button>
               <button
                 className={secondaryButtonClassName}
