@@ -19,8 +19,16 @@ def _normalize_database_url(database_url: str | None) -> str:
     normalized = (database_url or "").strip()
     if not normalized:
         return DEFAULT_DATABASE_URL
-    if normalized.startswith("postgresql://"):
-        return normalized.replace("postgresql://", "postgresql+psycopg://", 1)
+    if normalized.startswith("postgres://"):
+        normalized = normalized.replace("postgres://", "postgresql+psycopg://", 1)
+    elif normalized.startswith("postgresql://"):
+        normalized = normalized.replace("postgresql://", "postgresql+psycopg://", 1)
+
+    if normalized.startswith("postgresql+psycopg://"):
+        if ("supabase.co" in normalized or "supabase.com" in normalized) and "sslmode=" not in normalized:
+            separator = "&" if "?" in normalized else "?"
+            normalized = f"{normalized}{separator}sslmode=require"
+        return normalized
     if normalized in ("sqlite://", "sqlite:///:memory:", "sqlite://:memory:"):
         return normalized
     if normalized.startswith("sqlite:///"):

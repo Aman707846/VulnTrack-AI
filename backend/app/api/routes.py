@@ -8,6 +8,7 @@ from backend.app.api.malware_intelligence import router as malware_router
 from backend.app.api.threat_intelligence import router as threat_router
 from backend.app.api.scans import router as scans_router
 from backend.app.core.authorization import get_current_user
+from backend.app.db.session import engine
 
 
 router = APIRouter()
@@ -24,8 +25,13 @@ def root() -> dict[str, str]:
 
 
 @router.get("/health")
-def health_check() -> dict[str, str]:
-    return {"status": "ok"}
+def health_check() -> dict[str, object]:
+    dialect = engine.dialect.name
+    return {
+        "status": "ok",
+        "database": dialect,
+        "persistent": dialect != "sqlite",
+    }
 
 
 router.include_router(auth_router)
