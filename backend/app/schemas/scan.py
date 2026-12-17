@@ -22,6 +22,7 @@ class ScanResultResponse(BaseModel):
     score: int = 0
     risk_level: str = "safe"
     reasons: list[str] = Field(default_factory=list)
+    intelligence_report: dict[str, Any] | None = None
     created_at: datetime
 
 
@@ -47,6 +48,7 @@ class ScanResponse(BaseModel):
     details: str = ""
     explanation: str = ""
     reasons: list[str] = Field(default_factory=list)
+    intelligence_report: dict[str, Any] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -68,6 +70,7 @@ class ScanResponse(BaseModel):
                     "details": value.get("details") or "",
                     "explanation": value.get("explanation") or "",
                     "reasons": reasons,
+                    "intelligence_report": value.get("intelligence_report"),
                 }
 
             result = (value.get("results") or [None])[0]
@@ -87,6 +90,7 @@ class ScanResponse(BaseModel):
                 "details": (result.details if result and result.details else ""),
                 "explanation": (result.explanation if result and result.explanation else ""),
                 "reasons": reasons,
+                "intelligence_report": getattr(result, "intelligence_report", None) if result else None,
             }
 
         result = value.results[0] if getattr(value, "results", None) else None
@@ -106,6 +110,7 @@ class ScanResponse(BaseModel):
             "details": (result.details if result and result.details else ""),
             "explanation": (result.explanation if result and result.explanation else ""),
             "reasons": reasons,
+            "intelligence_report": getattr(result, "intelligence_report", None) if result else None,
         }
 
     @staticmethod

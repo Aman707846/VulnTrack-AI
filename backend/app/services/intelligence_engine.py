@@ -15,6 +15,19 @@ from urllib.parse import parse_qs, urlparse
 
 from sklearn.linear_model import LogisticRegression
 
+from backend.app.services.osint_intelligence import (
+    HIGH_RISK_DECEPTIVE_PATH_TOKENS,
+    SUSPICIOUS_TLDS,
+    URL_SHORTENER_HOSTS,
+    build_file_intelligence_report,
+    build_url_intelligence_report,
+    detect_homograph_or_punycode,
+    detect_open_redirect_param,
+    gather_live_url_intel,
+    inspect_file_deep,
+    is_live_osint_enabled,
+)
+
 
 logger = logging.getLogger(__name__)
 
@@ -480,8 +493,9 @@ class ContextAssessment:
 
 
 class ThreatAnalyzer:
-    def __init__(self) -> None:
+    def __init__(self, *, enable_live_osint: bool | None = None) -> None:
         self.url_ml_model = self._train_url_model()
+        self.enable_live_osint = is_live_osint_enabled() if enable_live_osint is None else enable_live_osint
         logger.info("ThreatAnalyzer ML model initialized")
 
     def analyze_url(self, url: str) -> dict[str, Any]:
@@ -508,7 +522,7 @@ class ThreatAnalyzer:
         is_whitelisted = trust_assessment.is_whitelisted
         trust_signals = trust_assessment.signals
         reasons: list[str] = []
-        suspicious_tlds = (".xyz", ".ru", ".tk")
+        suspicious_tlds = tuple(f".{tld}" for tld in SUSPICIOUS_TLDS)
         phishing_hits = self._count_keyword_hits(f"{hostname} {path_and_query}", _PHISHING_KEYWORDS)
         has_random_pattern = self._has_random_url_pattern(hostname, path_and_query)
         has_typosquatting = self._is_typosquatting_domain(hostname)
@@ -521,6 +535,15 @@ class ThreatAnalyzer:
         if any(hostname.endswith(tld) for tld in suspicious_tlds):
             reasons.append("Suspicious TLD")
 
+        if "@" in parsed.netloc:
+            reasons.append("Credential '@' deception in URL")
+
+        if hostname in URL_SHORTENER_HOSTS:
+            reasons.append("URL shortener hides final destination")
+
+        for homograph_signal in detect_homograph_or_punycode(hostname):
+            reasons.append(homograph_signal)
+
         if len(normalized_url) > 75:
             reasons.append("Long URL")
 
@@ -530,11 +553,35 @@ class ThreatAnalyzer:
         if has_typosquatting:
             reasons.append("Typosquatting pattern detected")
 
+        if any(token in path_and_query for token in HIGH_RISK_DECEPTIVE_PATH_TOKENS) and not is_trusted:
+            reasons.append("High-risk credential or wallet lure path")
+
+        if detect_open_redirect_param(parsed.query) and not is_trusted:
+            reasons.append("Open redirect parameter detected")
+
         if (phishing_hits >= 2 and not is_trusted) or (phishing_hits >= 1 and not is_trusted and len(reasons) >= 1):
             reasons.append("Phishing keyword detected")
 
         if has_random_pattern and not is_trusted:
             reasons.append("Randomized URL pattern")
+
+        live_intel = gather_live_url_intel(
+            normalized_url,
+            hostname,
+            allow_network=self.enable_live_osint,
+        )
+        if live_intel.urlhaus_status == "listed":
+            reasons.append("Listed in URLhaus active malware/phishing feed")
+        if live_intel.virustotal_malicious > 0:
+            reasons.append(f"Flagged by {live_intel.virustotal_malicious} VirusTotal security vendors")
+        if live_intel.tls_valid is False:
+            reasons.append("Invalid or untrusted SSL/TLS certificate")
+        if live_intel.domain_age_days is not None and live_intel.domain_age_days < 30:
+            reasons.append(f"Newly registered domain ({live_intel.domain_age_days} days old)")
+        if live_intel.has_wallet_prompt and not is_trusted:
+            reasons.append("Crypto wallet or seed phrase prompt on unverified domain")
+        if live_intel.has_password_form and not is_trusted and live_intel.tls_valid is False:
+            reasons.append("Password form served over untrusted TLS")
 
         ml_probability = self._predict_url_probability(normalized_url, hostname)
         ml_prediction = int(ml_probability >= 0.5)
@@ -580,6 +627,17 @@ class ThreatAnalyzer:
         logger.info("URL analysis score: %s", score)
         logger.info("URL risk decision: %s", risk_level)
 
+        intelligence_report = build_url_intelligence_report(
+            url=normalized_url,
+            hostname=hostname,
+            risk_level=risk_level,
+            score=score,
+            reasons=reasons,
+            trust_signals=trust_signals,
+            live_intel=live_intel,
+            typosquat_target=hostname if has_typosquatting else None,
+        )
+
         return {
             "confidence": confidence,
             "confidence_level": confidence_level,
@@ -593,6 +651,7 @@ class ThreatAnalyzer:
             "trust_signals": trust_signals,
             "context_signals": context_assessment.signals,
             "behavioral_signals": behavior_assessment.signals,
+            "intelligence_report": intelligence_report,
         }
 
     def analyze_file(
@@ -662,7 +721,7 @@ class ThreatAnalyzer:
             reputation_assessment=reputation_assessment,
         )
         if trusted_installer_fast_path:
-            return self._build_trusted_installer_analysis(
+            fast_result = self._build_trusted_installer_analysis(
                 target=normalized_name,
                 file_sha256=file_sha256,
                 reputation_assessment=reputation_assessment,
@@ -675,6 +734,27 @@ class ThreatAnalyzer:
                 has_signature_signal=has_signature_signal,
                 is_trusted_name=is_trusted_name,
             )
+            deep_fast = inspect_file_deep(
+                normalized_name,
+                file_bytes,
+                file_sha256,
+                allow_network=False,
+            )
+            fast_result["intelligence_report"] = build_file_intelligence_report(
+                filename=normalized_name,
+                sha256=file_sha256,
+                risk_level=fast_result["risk_level"],
+                score=fast_result["score"],
+                reasons=fast_result["reasons"],
+                trust_signals=fast_result["trust_signals"],
+                signature={
+                    "status": fast_result["signature_status"],
+                    "publisher": fast_result["signature_publisher"],
+                    "is_trusted_publisher": fast_result["signature_trusted_publisher"],
+                },
+                deep=deep_fast,
+            )
+            return fast_result
 
         signature_assessment = self._analyze_digital_signature(file_path)
 
@@ -766,6 +846,25 @@ class ThreatAnalyzer:
         if has_suspicious_network_activity:
             reasons.append("Suspicious network activity detected")
 
+        deep_inspection = inspect_file_deep(
+            normalized_name,
+            file_bytes,
+            file_sha256,
+            allow_network=self.enable_live_osint,
+        )
+        if deep_inspection.extension_spoofed:
+            reasons.append("Extension spoofing detected (magic bytes mismatch)")
+        if deep_inspection.high_entropy_packed:
+            reasons.append("High-entropy packed or obfuscated executable")
+        if deep_inspection.download_cradle_found:
+            reasons.append("Remote download cradle detected")
+        if deep_inspection.macro_markers_found and extension in {".doc", ".docm", ".xls", ".xlsm", ".ppt", ".pptm", ".rtf"}:
+            reasons.append("Suspicious office macro execution markers")
+        if deep_inspection.malwarebazaar_status == "listed":
+            reasons.append("Listed in MalwareBazaar known malware database")
+        if deep_inspection.virustotal_malicious > 0:
+            reasons.append(f"Flagged by {deep_inspection.virustotal_malicious} VirusTotal security vendors")
+
         ml_probability = self._classify_file(
             normalized_name=lowered_name,
             decoded_content=decoded_content,
@@ -845,6 +944,21 @@ class ThreatAnalyzer:
         logger.info("File analysis score: %s", score)
         logger.info("File risk decision: %s", risk_level)
 
+        intelligence_report = build_file_intelligence_report(
+            filename=normalized_name,
+            sha256=file_sha256,
+            risk_level=risk_level,
+            score=score,
+            reasons=reasons,
+            trust_signals=trust_signals,
+            signature={
+                "status": signature_assessment.status,
+                "publisher": signature_assessment.publisher,
+                "is_trusted_publisher": signature_assessment.is_trusted_publisher,
+            },
+            deep=deep_inspection,
+        )
+
         return {
             "confidence": confidence,
             "confidence_level": confidence_level,
@@ -868,6 +982,7 @@ class ThreatAnalyzer:
             "signature_trusted_publisher": signature_assessment.is_trusted_publisher,
             "context_signals": context_assessment.signals,
             "behavioral_signals": behavior_assessment.signals,
+            "intelligence_report": intelligence_report,
         }
 
     def calculate_score(self, reasons: list[str]) -> int:
@@ -2544,6 +2659,16 @@ class ThreatAnalyzer:
             "Phishing keyword detected": 14,
             "Randomized URL pattern": 16,
             "Typosquatting pattern detected": 32,
+            "Credential '@' deception in URL": 35,
+            "URL shortener hides final destination": 22,
+            "Punycode (IDN) domain detected — verify against homograph impersonation": 28,
+            "Non-ASCII Unicode characters in hostname (potential IDN homograph)": 30,
+            "High-risk credential or wallet lure path": 36,
+            "Open redirect parameter detected": 24,
+            "Listed in URLhaus active malware/phishing feed": 85,
+            "Invalid or untrusted SSL/TLS certificate": 34,
+            "Crypto wallet or seed phrase prompt on unverified domain": 45,
+            "Password form served over untrusted TLS": 40,
             "Double extension detected": 35,
             "Known malware hash detected": 90,
             "Obfuscated PowerShell detected": 40,
@@ -2551,14 +2676,24 @@ class ThreatAnalyzer:
             "Registry persistence detected": 30,
             "Suspicious network activity detected": 28,
             "Trojan behavior detected": 38,
+            "Extension spoofing detected (magic bytes mismatch)": 55,
+            "High-entropy packed or obfuscated executable": 26,
+            "Remote download cradle detected": 42,
+            "Suspicious office macro execution markers": 36,
+            "Listed in MalwareBazaar known malware database": 90,
         }
         for reason in reasons:
             weight = weight_map.get(reason)
             if weight is None:
+                if reason.startswith("Flagged by ") and "VirusTotal" in reason:
+                    weight = 75
+                elif reason.startswith("Newly registered domain"):
+                    weight = 26
+            if weight is None:
                 continue
             score += weight
             adjustments.append((weight, reason))
-        return score, adjustments
+        return min(100, score), adjustments
 
     @staticmethod
     def _log_score_events(target_type: str, target: str, adjustments: list[tuple[int, str]]) -> None:

@@ -102,6 +102,10 @@ function resultAccentClasses(tone) {
 }
 
 function buildAiExplanation(scan) {
+  if (scan.explanation && scan.explanation.trim()) {
+    return scan.explanation;
+  }
+
   const assetLabel = scan.targetType === "file" ? "file" : "URL";
   const topReasons = scan.reasons.slice(0, 3);
   const reasonText = topReasons.length ? topReasons.join(", ") : "no additional reasons were returned";
@@ -474,7 +478,7 @@ export default function ScanUploadPage() {
                     <div className="text-[0.72rem] font-bold uppercase tracking-[0.18em] text-vt-accent">
                       Scan Result
                     </div>
-                    <h3 className="mt-2 text-[clamp(1.9rem,3vw,2.7rem)] font-semibold tracking-[-0.04em]">
+                    <h3 className="mt-2 break-all text-[clamp(1.35rem,3vw,2.7rem)] font-semibold tracking-[-0.04em]">
                       {result.targetValue}
                     </h3>
                     <p className="mt-3 max-w-[56ch] text-sm leading-7 text-vt-muted">
@@ -522,6 +526,121 @@ export default function ScanUploadPage() {
                         {buildAiExplanation(result)}
                       </p>
                     </div>
+
+                    {result.intelligenceReport ? (
+                      <div className="grid gap-4 rounded-[24px] border border-vt-line bg-[linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.03))] p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[0.72rem] font-bold uppercase tracking-[0.18em] text-vt-accent">
+                            Intelligence &amp; Community Verdict
+                          </div>
+                          <div className="text-xs font-semibold text-[#dce8ff]">
+                            {result.intelligenceReport.safe_probability}% Safe / {result.intelligenceReport.risk_probability}% Risk
+                          </div>
+                        </div>
+
+                        <div className="text-sm font-medium text-[#e9f2ff]">
+                          {result.intelligenceReport.decision}
+                        </div>
+
+                        {result.intelligenceReport.provenance ? (
+                          <div className="grid gap-2 rounded-2xl border border-white/10 bg-black/20 p-3.5 text-xs text-[#cfe0ff] sm:grid-cols-2">
+                            <div>
+                              <span className="text-vt-muted">Belongs to: </span>
+                              <span className="font-medium text-white">
+                                {result.intelligenceReport.provenance.belongs_to || "Unverified"}
+                              </span>
+                            </div>
+                            {result.intelligenceReport.provenance.target_type === "url" ? (
+                              <>
+                                <div>
+                                  <span className="text-vt-muted">Domain: </span>
+                                  <span className="break-all font-medium text-white">
+                                    {result.intelligenceReport.provenance.registrable_domain}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-vt-muted">TLS / Age: </span>
+                                  <span className="font-medium text-white">
+                                    {result.intelligenceReport.provenance.tls_valid === true
+                                      ? "Valid TLS"
+                                      : result.intelligenceReport.provenance.tls_valid === false
+                                        ? "Invalid TLS"
+                                        : "Not verified"}
+                                    {result.intelligenceReport.provenance.domain_age_days != null
+                                      ? ` • ${result.intelligenceReport.provenance.domain_age_days}d old`
+                                      : ""}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-vt-muted">Resolved IPs: </span>
+                                  <span className="break-all font-medium text-white">
+                                    {result.intelligenceReport.provenance.resolved_ips?.length
+                                      ? result.intelligenceReport.provenance.resolved_ips.join(", ")
+                                      : "Unresolved"}
+                                  </span>
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div>
+                                  <span className="text-vt-muted">Detected Type: </span>
+                                  <span className="font-medium text-white">
+                                    {result.intelligenceReport.provenance.detected_file_type}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-vt-muted">Entropy / Signature: </span>
+                                  <span className="font-medium text-white">
+                                    {result.intelligenceReport.provenance.shannon_entropy} •{" "}
+                                    {result.intelligenceReport.provenance.signature_status}
+                                  </span>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        ) : null}
+
+                        {result.intelligenceReport.community_reviews ? (
+                          <div className="grid gap-2 text-xs">
+                            <div className="font-semibold text-[#dce8ff]">
+                              Community &amp; Victim Signals: {result.intelligenceReport.community_reviews.consensus}
+                            </div>
+                            <div className="text-vt-muted">
+                              {result.intelligenceReport.community_reviews.summary}
+                            </div>
+                            {result.intelligenceReport.community_reviews.victim_risk_signals?.length ? (
+                              <ul className="list-disc space-y-1 pl-4 text-[#ffdce2]">
+                                {result.intelligenceReport.community_reviews.victim_risk_signals.map((item, idx) => (
+                                  <li key={`victim-${idx}`}>{item}</li>
+                                ))}
+                              </ul>
+                            ) : null}
+                            {result.intelligenceReport.community_reviews.positive_trust_signals?.length ? (
+                              <ul className="list-disc space-y-1 pl-4 text-[#d8fff0]">
+                                {result.intelligenceReport.community_reviews.positive_trust_signals.map((item, idx) => (
+                                  <li key={`trust-${idx}`}>{item}</li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </div>
+                        ) : null}
+
+                        {result.intelligenceReport.matches?.length ? (
+                          <div className="grid gap-1.5 text-xs">
+                            <div className="font-semibold text-[#dce8ff]">Matched Checks</div>
+                            {result.intelligenceReport.matches.map((match, idx) => (
+                              <div
+                                key={`match-${idx}`}
+                                className="flex flex-col gap-0.5 rounded-xl border border-white/8 bg-white/3 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                              >
+                                <span className="font-medium text-white">{match.source}</span>
+                                <span className="text-vt-muted sm:text-right">{match.detail}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>

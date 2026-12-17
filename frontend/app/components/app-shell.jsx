@@ -8,12 +8,14 @@ import {
   History,
   LayoutDashboard,
   LogOut,
+  Menu,
   Radar,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   UploadCloud,
+  X,
 } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -88,6 +90,7 @@ export default function AppShell({ user, eyebrow, title, subtitle, status, actio
   const pathname = usePathname();
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   async function handleLogout() {
     if (loggingOut) {
@@ -119,22 +122,33 @@ export default function AppShell({ user, eyebrow, title, subtitle, status, actio
         transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
       />
 
-      <aside className="border-b border-vt-line bg-[linear-gradient(180deg,rgba(7,16,31,0.92),rgba(8,17,34,0.86))] p-6 backdrop-blur-[26px] lg:border-b-0 lg:border-r">
-        <div className="flex flex-col gap-[18px]">
-          <Link
-            className="flex items-center gap-3 rounded-[20px] border border-white/6 bg-white/3 px-3 py-2"
-            href="/dashboard"
-          >
-            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[linear-gradient(135deg,rgba(121,242,192,0.2),rgba(64,106,255,0.24))] text-vt-accent shadow-[inset_0_0_0_1px_rgba(121,242,192,0.18)]">
-              <Shield size={20} strokeWidth={2.1} />
-            </span>
-            <span>
-              <strong className="block text-base font-bold">VulnTrack AI</strong>
-              <small className="mt-1 block text-[0.82rem] text-vt-muted">AI threat intelligence platform</small>
-            </span>
-          </Link>
+      <aside className="border-b border-vt-line bg-[linear-gradient(180deg,rgba(7,16,31,0.92),rgba(8,17,34,0.86))] p-4 sm:p-6 backdrop-blur-[26px] lg:border-b-0 lg:border-r">
+        <div className="flex flex-col gap-4 lg:gap-[18px]">
+          <div className="flex items-center justify-between gap-3">
+            <Link
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-[20px] border border-white/6 bg-white/3 px-3 py-2"
+              href="/dashboard"
+            >
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[linear-gradient(135deg,rgba(121,242,192,0.2),rgba(64,106,255,0.24))] text-vt-accent shadow-[inset_0_0_0_1px_rgba(121,242,192,0.18)] sm:h-12 sm:w-12">
+                <Shield size={20} strokeWidth={2.1} />
+              </span>
+              <span className="min-w-0">
+                <strong className="block truncate text-base font-bold">VulnTrack AI</strong>
+                <small className="mt-0.5 block truncate text-[0.8rem] text-vt-muted">AI threat intelligence platform</small>
+              </span>
+            </Link>
+            <button
+              type="button"
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-vt-line bg-white/5 text-vt-text lg:hidden"
+            >
+              {mobileNavOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          </div>
 
-          <nav className="grid gap-2.5">
+          <nav className={cx("gap-2.5 lg:grid", mobileNavOpen ? "grid" : "hidden")}>
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = item.match(pathname);
@@ -143,6 +157,7 @@ export default function AppShell({ user, eyebrow, title, subtitle, status, actio
                 <Link
                   key={item.id}
                   href={item.href}
+                  onClick={() => setMobileNavOpen(false)}
                   className={cx(
                     "flex items-center gap-3 rounded-[18px] border px-4 py-3 text-[#dce7ff] transition duration-200 hover:-translate-y-0.5",
                     active

@@ -62,6 +62,7 @@ def create_scan(payload: ScanCreate, db: Session = Depends(get_db)) -> JSONRespo
                 score=stored_result["score"],
                 risk_level=stored_result["risk_level"],
                 reasons=stored_result["reasons"],
+                intelligence_report=stored_result["intelligence_report"],
             )
         )
         db.add_all(
@@ -149,6 +150,7 @@ async def create_file_scan(
                 score=stored_result["score"],
                 risk_level=stored_result["risk_level"],
                 reasons=stored_result["reasons"],
+                intelligence_report=stored_result["intelligence_report"],
             )
         )
         db.add_all(
@@ -232,6 +234,11 @@ def _build_scan_response(
         "reasons": (getattr(result, "reasons", None) or []),
         "details": (result.details if result and result.details else ""),
         "explanation": (result.explanation if result and result.explanation else ""),
+        "intelligence_report": (
+            analysis.get("intelligence_report")
+            if analysis and analysis.get("intelligence_report") is not None
+            else (getattr(result, "intelligence_report", None) if result else None)
+        ),
     }
     return JSONResponse(
         status_code=status.HTTP_201_CREATED,
@@ -255,6 +262,7 @@ def _build_stored_scan_result(
         "score": normalized_result.get("score") or 0,
         "risk_level": normalized_result.get("risk_level") or "safe",
         "reasons": normalized_reasons,
+        "intelligence_report": normalized_result.get("intelligence_report"),
         "sha256": sha256,
     }
 
@@ -318,6 +326,11 @@ def _clone_cached_file_scan(
             score=(cached_result.score if cached_result else 0),
             risk_level=(cached_result.risk_level if cached_result else "safe"),
             reasons=list(cached_result.reasons if cached_result and cached_result.reasons else []),
+            intelligence_report=(
+                dict(cached_result.intelligence_report)
+                if cached_result and isinstance(cached_result.intelligence_report, dict)
+                else None
+            ),
         )
     )
     db.add_all(

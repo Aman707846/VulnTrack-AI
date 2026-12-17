@@ -134,6 +134,8 @@ export function normalizeScan(rawScan) {
     vulnerabilities,
     results,
     details: typeof scan.details === "string" ? scan.details : "",
+    explanation: typeof scan.explanation === "string" ? scan.explanation : (results[0]?.explanation ?? ""),
+    intelligenceReport: scan.intelligence_report ?? results[0]?.intelligence_report ?? null,
     raw: scan,
   };
 }

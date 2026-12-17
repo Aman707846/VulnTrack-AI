@@ -18,6 +18,7 @@ def ensure_schema(engine: Engine) -> None:
     _ensure_scan_status_enum(engine)
     _ensure_scan_results_sha256_column(engine)
     _ensure_scan_results_explanation_column(engine)
+    _ensure_scan_results_intelligence_report_column(engine)
     _seed_default_trusted_vendors(engine)
     _seed_default_attack_techniques(engine)
 
@@ -113,6 +114,18 @@ def _ensure_scan_results_explanation_column(engine: Engine) -> None:
         existing_columns = {column["name"] for column in inspector.get_columns("scan_results")}
         if "explanation" not in existing_columns:
             connection.execute(text("ALTER TABLE scan_results ADD COLUMN explanation TEXT"))
+
+
+def _ensure_scan_results_intelligence_report_column(engine: Engine) -> None:
+    with engine.begin() as connection:
+        inspector = inspect(connection)
+        if "scan_results" not in inspector.get_table_names():
+            return
+
+        existing_columns = {column["name"] for column in inspector.get_columns("scan_results")}
+        if "intelligence_report" not in existing_columns:
+            col_type = "JSONB" if engine.dialect.name == "postgresql" else "JSON"
+            connection.execute(text(f"ALTER TABLE scan_results ADD COLUMN intelligence_report {col_type}"))
 
 
 def _seed_default_trusted_vendors(engine: Engine) -> None:
