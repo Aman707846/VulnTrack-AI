@@ -13,6 +13,16 @@ from backend.app.core.authorization import get_current_user
 router = APIRouter()
 
 
+@router.api_route("/", methods=["GET", "HEAD"])
+def root() -> dict[str, str]:
+    return {
+        "service": "VulnTrack AI",
+        "status": "ok",
+        "docs": "/docs",
+        "health": "/health",
+    }
+
+
 @router.get("/health")
 def health_check() -> dict[str, str]:
     return {"status": "ok"}
