@@ -35,6 +35,26 @@ def get_google_oauth_config() -> tuple[str, str]:
     return client_id, client_secret
 
 
+def resolve_google_redirect_uri(request: Any) -> str:
+    configured = (os.getenv("GOOGLE_REDIRECT_URI") or "").strip().rstrip("/")
+    if configured:
+        return configured
+
+    render_external_url = (os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    if render_external_url:
+        return f"{render_external_url}/auth/google/callback"
+
+    url = str(request.url_for("google_oauth_callback"))
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if forwarded_proto == "https" and url.startswith("http://"):
+        url = "https://" + url[len("http://"):]
+    elif url.startswith("http://") and not any(
+        local in url for local in ("http://127.0.0.1", "http://localhost")
+    ):
+        url = "https://" + url[len("http://"):]
+    return url
+
+
 def create_oauth_state_token(*, frontend_origin: str) -> str:
     return create_access_token(
         {

@@ -39,6 +39,30 @@ class GoogleOAuthTests(unittest.TestCase):
         self.assertIn("scope=openid+email+profile", url)
         self.assertIn("state=state-xyz", url)
 
+    def test_redirect_uri_forces_https_on_render_proxy(self) -> None:
+        from types import SimpleNamespace
+        from backend.app.services.google_oauth import resolve_google_redirect_uri
+
+        fake_request = SimpleNamespace(
+            headers={"x-forwarded-proto": "https"},
+            url_for=lambda _: "http://vulntrack-ai-gg4l.onrender.com/auth/google/callback",
+        )
+        with patch.dict(os.environ, {"GOOGLE_REDIRECT_URI": "", "RENDER_EXTERNAL_URL": ""}, clear=False):
+            self.assertEqual(
+                resolve_google_redirect_uri(fake_request),
+                "https://vulntrack-ai-gg4l.onrender.com/auth/google/callback",
+            )
+
+        with patch.dict(
+            os.environ,
+            {"GOOGLE_REDIRECT_URI": "", "RENDER_EXTERNAL_URL": "https://vulntrack-ai-gg4l.onrender.com/"},
+            clear=False,
+        ):
+            self.assertEqual(
+                resolve_google_redirect_uri(fake_request),
+                "https://vulntrack-ai-gg4l.onrender.com/auth/google/callback",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

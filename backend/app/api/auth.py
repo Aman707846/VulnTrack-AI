@@ -49,6 +49,7 @@ from backend.app.services.google_oauth import (
     create_oauth_state_token,
     exchange_code_for_google_user,
     get_google_oauth_config,
+    resolve_google_redirect_uri,
     verify_oauth_exchange_token,
     verify_oauth_state_token,
 )
@@ -498,10 +499,7 @@ def read_current_user(current_user: User = Depends(get_current_user)) -> User:
 
 
 def _resolve_google_redirect_uri(request: Request) -> str:
-    configured = (os.getenv("GOOGLE_REDIRECT_URI") or "").strip()
-    if configured:
-        return configured
-    return str(request.url_for("google_oauth_callback"))
+    return resolve_google_redirect_uri(request)
 
 
 def _resolve_frontend_origin(requested_origin: str | None) -> str:
