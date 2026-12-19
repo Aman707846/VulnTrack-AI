@@ -494,6 +494,17 @@ def logout(
     return LogoutResponse(message="Logout successful.")
 
 
+@router.get("/email-status")
+def email_delivery_status() -> dict[str, object]:
+    resend_set = bool((os.getenv("RESEND_API_KEY") or "").strip())
+    smtp_set = bool((os.getenv("SMTP_USER") or "").strip() and (os.getenv("SMTP_PASS") or "").strip())
+    provider = "resend" if resend_set else ("smtp" if smtp_set else "none")
+    return {
+        "configured": resend_set or smtp_set,
+        "provider": provider,
+    }
+
+
 @router.get("/me", response_model=UserResponse)
 def read_current_user(current_user: User = Depends(get_current_user)) -> User:
     return current_user

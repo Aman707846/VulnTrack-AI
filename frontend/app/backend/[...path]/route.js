@@ -107,6 +107,7 @@ async function fetchBackend(request, backendPath, token = "") {
     headers,
     body,
     redirect: "manual",
+    signal: AbortSignal.timeout(45000),
   });
 }
 
@@ -197,12 +198,14 @@ async function fetchBackendOrRespond(request, backendPath, token = "") {
   try {
     return await fetchBackend(request, backendPath, token);
   } catch (error) {
-    void error;
+    const isTimeout = error?.name === "TimeoutError" || error?.name === "AbortError";
     return NextResponse.json(
       {
-        detail: `Cannot reach the backend at ${BACKEND_BASE_URL}. Start the FastAPI server and try again.`,
+        detail: isTimeout
+          ? `Backend request timed out while contacting ${BACKEND_BASE_URL}. Please try again.`
+          : `Cannot reach the backend at ${BACKEND_BASE_URL}. Start the FastAPI server and try again.`,
       },
-      { status: 503 },
+      { status: isTimeout ? 504 : 503 },
     );
   }
 }

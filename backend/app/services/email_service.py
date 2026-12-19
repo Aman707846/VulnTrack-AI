@@ -79,6 +79,8 @@ def send_email(*, to_email: str, subject: str, body_text: str) -> None:
     smtp_port = int(os.getenv("SMTP_PORT", "587"))
     smtp_user = (os.getenv("SMTP_USER") or "").strip()
     smtp_pass = (os.getenv("SMTP_PASS") or "").strip()
+    if "gmail.com" in smtp_host.lower():
+        smtp_pass = smtp_pass.replace(" ", "")
     smtp_from = (os.getenv("SMTP_FROM") or smtp_user or "VulnTrack AI <no-reply@vulntrack.ai>").strip()
 
     if resend_api_key:
@@ -185,19 +187,28 @@ def _send_via_smtp(
 
     try:
         if port == 465:
-            with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+            with smtplib.SMTP_SSL(host, port, timeout=8) as server:
                 server.login(user, password)
                 server.send_message(msg)
         else:
-            with smtplib.SMTP(host, port, timeout=15) as server:
-                server.ehlo()
-                server.starttls()
-                server.ehlo()
-                server.login(user, password)
-                server.send_message(msg)
+            try:
+                with smtplib.SMTP(host, port, timeout=8) as server:
+                    server.ehlo()
+                    server.starttls()
+                    server.ehlo()
+                    server.login(user, password)
+                    server.send_message(msg)
+            except (TimeoutError, OSError):
+                # Render/cloud networks sometimes block port 587; fall back to SSL port 465.
+                with smtplib.SMTP_SSL(host, 465, timeout=8) as server:
+                    server.login(user, password)
+                    server.send_message(msg)
     except Exception as exc:
         logger.exception("SMTP email delivery failed for %s", to_email)
-        raise EmailDeliveryError(f"Failed to send email via SMTP: {exc}") from exc
+        raise EmailDeliveryError(
+            f"Failed to send email via SMTP ({host}): {exc}. "
+            "If Render blocks outbound SMTP, set RESEND_API_KEY (HTTPS) instead."
+        ) from exc
 
 
 def _send_via_resend(
