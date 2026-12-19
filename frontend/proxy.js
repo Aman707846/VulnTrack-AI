@@ -9,7 +9,13 @@ import {
   readJwtPayload,
 } from "./lib/workspaces";
 
-const PUBLIC_PATHS = new Set(["/login", "/register", "/favicon.ico"]);
+const PUBLIC_PATHS = new Set([
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/oauth/callback",
+  "/favicon.ico",
+]);
 const BACKEND_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8001";
 
 function getCookieToken(request, cookieName) {

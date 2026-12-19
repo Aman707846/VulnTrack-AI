@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import logging
 import os
 import secrets
 import urllib.parse
@@ -59,7 +60,7 @@ from backend.app.services.auth_session_service import issue_session_tokens, refr
 
 
 refresh_bearer_scheme = HTTPBearer(auto_error=False)
-
+logger = logging.getLogger("backend.auth")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -570,30 +571,42 @@ def google_oauth_callback(
         error_param = urllib.parse.urlencode({"error": str(exc)})
         return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{error_param}", status_code=302)
 
-    email = google_profile["email"]
-    user = db.scalar(
-        select(User)
-        .options(selectinload(User.organization), selectinload(User.role))
-        .where(User.email == email)
-    )
-    if user is None:
-        user = _create_user_account(
-            db,
-            email=email,
-            password_hash_value=hash_password(secrets.token_urlsafe(32)),
-            role_code=None,
-            organization_id=None,
-            organization_name=None,
-            industry=None,
-            company_size=None,
-            department=None,
+    try:
+        email = google_profile["email"]
+        user = db.scalar(
+            select(User)
+            .options(selectinload(User.organization), selectinload(User.role))
+            .where(User.email == email)
         )
-        try:
-            send_registration_welcome_email(to_email=email)
-        except EmailDeliveryError:
-            pass
+        if user is None:
+            user = _create_user_account(
+                db,
+                email=email,
+                password_hash_value=hash_password(secrets.token_urlsafe(32)),
+                role_code=None,
+                organization_id=None,
+                organization_name=None,
+                industry=None,
+                company_size=None,
+                department=None,
+            )
+            try:
+                send_registration_welcome_email(to_email=email)
+            except EmailDeliveryError:
+                pass
 
-    exchange_token = create_oauth_exchange_token(user_id=user.id, email=user.email)
+        exchange_token = create_oauth_exchange_token(user_id=user.id, email=user.email)
+    except HTTPException as exc:
+        db.rollback()
+        logger.exception("Google OAuth user provisioning HTTP error")
+        error_param = urllib.parse.urlencode({"error": str(exc.detail)})
+        return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{error_param}", status_code=302)
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Unexpected error in Google OAuth callback")
+        error_param = urllib.parse.urlencode({"error": f"Google sign-in error: {exc}"})
+        return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{error_param}", status_code=302)
+
     query = urllib.parse.urlencode({"code": exchange_token})
     return RedirectResponse(url=f"{frontend_origin}/oauth/callback?{query}", status_code=302)
 

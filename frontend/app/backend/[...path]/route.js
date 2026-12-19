@@ -179,7 +179,7 @@ async function handleAuthResponse(request, backendPath, backendResponse) {
     status: backendResponse.status,
   });
 
-  if (backendPath === "/auth/login" || backendPath === "/auth/refresh") {
+  if (backendPath === "/auth/login" || backendPath === "/auth/refresh" || backendPath === "/auth/google/exchange") {
     if (backendResponse.ok && payload?.access_token && payload?.refresh_token) {
       setSessionCookies(response, payload.access_token, payload.refresh_token);
     } else if (backendPath === "/auth/refresh") {
@@ -212,7 +212,11 @@ async function proxyRequest(request, context) {
   const backendPath = `/${(params?.path || []).join("/")}`;
   const { accessToken, refreshToken } = readRequestTokens(request);
 
-  if (backendPath === "/auth/login" || backendPath === "/auth/register") {
+  if (
+    backendPath === "/auth/login" ||
+    backendPath === "/auth/register" ||
+    backendPath === "/auth/google/exchange"
+  ) {
     const backendResponse = await fetchBackendOrRespond(request, backendPath);
     if (backendResponse instanceof NextResponse) {
       return backendResponse;
