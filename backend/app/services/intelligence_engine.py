@@ -572,12 +572,20 @@ class ThreatAnalyzer:
         )
         if live_intel.urlhaus_status == "listed":
             reasons.append("Listed in URLhaus active malware/phishing feed")
+        if live_intel.threatfox_status == "listed":
+            reasons.append("Listed in ThreatFox known IOC database")
         if live_intel.virustotal_malicious > 0:
             reasons.append(f"Flagged by {live_intel.virustotal_malicious} VirusTotal security vendors")
         if live_intel.tls_valid is False:
             reasons.append("Invalid or untrusted SSL/TLS certificate")
         if live_intel.domain_age_days is not None and live_intel.domain_age_days < 30:
             reasons.append(f"Newly registered domain ({live_intel.domain_age_days} days old)")
+        if live_intel.redirect_cross_domain and not is_trusted:
+            reasons.append("Redirects to an unrelated external domain")
+        if live_intel.external_form_post and not is_trusted:
+            reasons.append("Credential form submits to an external domain")
+        if live_intel.obfuscated_js_found and not is_trusted:
+            reasons.append("Obfuscated JavaScript payload detected on page")
         if live_intel.has_wallet_prompt and not is_trusted:
             reasons.append("Crypto wallet or seed phrase prompt on unverified domain")
         if live_intel.has_password_form and not is_trusted and live_intel.tls_valid is False:
@@ -860,8 +868,18 @@ class ThreatAnalyzer:
             reasons.append("Remote download cradle detected")
         if deep_inspection.macro_markers_found and extension in {".doc", ".docm", ".xls", ".xlsm", ".ppt", ".pptm", ".rtf"}:
             reasons.append("Suspicious office macro execution markers")
+        if deep_inspection.encoded_payload_found:
+            reasons.append("Hidden Base64-encoded PowerShell payload detected")
+        if deep_inspection.infostealer_markers_found:
+            reasons.append("Credential or crypto-wallet infostealer markers detected")
+        if deep_inspection.shadow_copy_deletion_found:
+            reasons.append("Ransomware shadow-copy deletion commands detected")
+        if deep_inspection.suspicious_archive_members:
+            reasons.append("Archive contains executable, script, or VBA macro payload")
         if deep_inspection.malwarebazaar_status == "listed":
             reasons.append("Listed in MalwareBazaar known malware database")
+        if deep_inspection.threatfox_status == "listed":
+            reasons.append("Listed in ThreatFox known IOC database")
         if deep_inspection.virustotal_malicious > 0:
             reasons.append(f"Flagged by {deep_inspection.virustotal_malicious} VirusTotal security vendors")
 
@@ -2666,7 +2684,11 @@ class ThreatAnalyzer:
             "High-risk credential or wallet lure path": 36,
             "Open redirect parameter detected": 24,
             "Listed in URLhaus active malware/phishing feed": 85,
+            "Listed in ThreatFox known IOC database": 85,
             "Invalid or untrusted SSL/TLS certificate": 34,
+            "Redirects to an unrelated external domain": 26,
+            "Credential form submits to an external domain": 42,
+            "Obfuscated JavaScript payload detected on page": 32,
             "Crypto wallet or seed phrase prompt on unverified domain": 45,
             "Password form served over untrusted TLS": 40,
             "Double extension detected": 35,
@@ -2680,6 +2702,10 @@ class ThreatAnalyzer:
             "High-entropy packed or obfuscated executable": 26,
             "Remote download cradle detected": 42,
             "Suspicious office macro execution markers": 36,
+            "Hidden Base64-encoded PowerShell payload detected": 48,
+            "Credential or crypto-wallet infostealer markers detected": 50,
+            "Ransomware shadow-copy deletion commands detected": 55,
+            "Archive contains executable, script, or VBA macro payload": 45,
             "Listed in MalwareBazaar known malware database": 90,
         }
         for reason in reasons:

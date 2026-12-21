@@ -547,6 +547,25 @@ export default function ScanUploadPage() {
                           {result.intelligenceReport.decision}
                         </div>
 
+                        {result.intelligenceReport.ai_research ? (
+                          <div className="grid gap-1.5 rounded-2xl border border-[rgba(115,240,207,0.2)] bg-[rgba(115,240,207,0.06)] p-3.5 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-bold uppercase tracking-[0.14em] text-vt-accent">
+                                AI Web Research &amp; Filter ({result.intelligenceReport.ai_research.filter_verdict})
+                              </span>
+                              <span className="text-[0.7rem] text-vt-muted">
+                                {result.intelligenceReport.ai_research.engine}
+                              </span>
+                            </div>
+                            <p className="leading-6 text-[#e5efff]">
+                              {result.intelligenceReport.ai_research.where_found}
+                            </p>
+                            <p className="leading-6 text-[#c5d7f5]">
+                              {result.intelligenceReport.ai_research.reasoning}
+                            </p>
+                          </div>
+                        ) : null}
+
                         {result.intelligenceReport.provenance ? (
                           <div className="grid gap-2 rounded-2xl border border-white/10 bg-black/20 p-3.5 text-xs text-[#cfe0ff] sm:grid-cols-2">
                             <div>

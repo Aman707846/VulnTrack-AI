@@ -3,6 +3,8 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+import base64
+import io
 import ipaddress
 import json
 import math
@@ -14,6 +16,13 @@ from typing import Any
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
+
+from backend.app.services.ai_research_engine import (
+    query_threatfox_ioc,
+    research_web_presence,
+    synthesize_ai_verdict,
+)
 
 
 OSINT_TIMEOUT_SECONDS = float(os.getenv("THREAT_OSINT_TIMEOUT_SECONDS", "3.0"))
@@ -145,6 +154,12 @@ class LiveUrlIntel:
     page_title: str | None = None
     has_password_form: bool = False
     has_wallet_prompt: bool = False
+    redirect_cross_domain: bool = False
+    external_form_post: bool = False
+    obfuscated_js_found: bool = False
+    threatfox_status: str = "not_checked"
+    threatfox_malware: str | None = None
+    web_research: dict[str, Any] = field(default_factory=dict)
     urlhaus_status: str = "not_checked"
     urlhaus_threat: str | None = None
     urlhaus_tags: list[str] = field(default_factory=list)
@@ -169,6 +184,13 @@ class FileDeepInspection:
     embedded_ips: list[str] = field(default_factory=list)
     macro_markers_found: bool = False
     download_cradle_found: bool = False
+    encoded_payload_found: bool = False
+    infostealer_markers_found: bool = False
+    shadow_copy_deletion_found: bool = False
+    suspicious_archive_members: list[str] = field(default_factory=list)
+    threatfox_status: str = "not_checked"
+    threatfox_malware: str | None = None
+    web_research: dict[str, Any] = field(default_factory=dict)
     malwarebazaar_status: str = "not_checked"
     malwarebazaar_signature: str | None = None
     virustotal_malicious: int = 0
@@ -316,7 +338,7 @@ def gather_live_url_intel(url: str, hostname: str, *, allow_network: bool = True
                 break
         return registrar, age_days
 
-    def _http_probe() -> tuple[int | None, str | None, list[str], str | None, bool, bool]:
+    def _http_probe() -> tuple[int | None, str | None, list[str], str | None, bool, bool, bool, bool, bool]:
         req = urllib.request.Request(
             url,
             headers={
@@ -328,6 +350,12 @@ def gather_live_url_intel(url: str, hostname: str, *, allow_network: bool = True
             with urllib.request.urlopen(req, timeout=OSINT_TIMEOUT_SECONDS) as resp:
                 status_code = getattr(resp, "status", None)
                 final_url = resp.geturl()
+                final_host = (urllib.parse.urlparse(final_url).hostname or "").lower()
+                cross_domain = bool(
+                    final_host
+                    and registrable
+                    and extract_registrable_domain(final_host) != registrable
+                )
                 content_type = str(resp.headers.get("Content-Type", "")).lower()
                 body = ""
                 if "html" in content_type or "text" in content_type:
@@ -337,12 +365,21 @@ def gather_live_url_intel(url: str, hostname: str, *, allow_network: bool = True
                 lowered_body = body.lower()
                 has_pw = 'type="password"' in lowered_body or "type='password'" in lowered_body
                 has_wallet = any(tok in lowered_body for tok in ("connect wallet", "seed phrase", "metamask", "phantom wallet"))
+                obfuscated_js = any(tok in lowered_body for tok in ("eval(atob(", "document.write(unescape(", "fromcharcode("))
+                external_form = False
+                if has_pw:
+                    for action_match in re.findall(r'<form[^>]+action=["\']([^"\']+)["\']', lowered_body):
+                        if action_match.startswith(("http://", "https://")):
+                            action_host = (urllib.parse.urlparse(action_match).hostname or "").lower()
+                            if action_host and extract_registrable_domain(action_host) != registrable:
+                                external_form = True
+                                break
                 chain = [url] if final_url == url else [url, final_url]
-                return status_code, final_url, chain, title, has_pw, has_wallet
+                return status_code, final_url, chain, title, has_pw, has_wallet, cross_domain, external_form, obfuscated_js
         except urllib.error.HTTPError as exc:
-            return exc.code, getattr(exc, "url", url), [url], None, False, False
+            return exc.code, getattr(exc, "url", url), [url], None, False, False, False, False, False
         except (urllib.error.URLError, TimeoutError, OSError):
-            return None, None, [], None, False, False
+            return None, None, [], None, False, False, False, False, False
 
     def _urlhaus_lookup() -> tuple[str, str | None, list[str]]:
         payload = urllib.parse.urlencode({"url": url}).encode("utf-8")
@@ -389,13 +426,15 @@ def gather_live_url_intel(url: str, hostname: str, *, allow_network: bool = True
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
             return False, 0, 0, 0
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         f_dns = pool.submit(_dns_lookup)
         f_tls = pool.submit(_tls_lookup)
         f_rdap = pool.submit(_rdap_lookup)
         f_http = pool.submit(_http_probe)
         f_uh = pool.submit(_urlhaus_lookup)
         f_vt = pool.submit(_vt_url_lookup)
+        f_tf = pool.submit(query_threatfox_ioc, registrable or hostname)
+        f_web = pool.submit(research_web_presence, registrable or hostname)
 
         intel.resolved_ips, intel.dns_resolved, intel.is_private_ip = f_dns.result()
         intel.tls_valid, intel.tls_issuer, intel.tls_subject, intel.tls_expires_in_days = f_tls.result()
@@ -407,6 +446,9 @@ def gather_live_url_intel(url: str, hostname: str, *, allow_network: bool = True
             intel.page_title,
             intel.has_password_form,
             intel.has_wallet_prompt,
+            intel.redirect_cross_domain,
+            intel.external_form_post,
+            intel.obfuscated_js_found,
         ) = f_http.result()
         intel.urlhaus_status, intel.urlhaus_threat, intel.urlhaus_tags = f_uh.result()
         (
@@ -415,10 +457,18 @@ def gather_live_url_intel(url: str, hostname: str, *, allow_network: bool = True
             intel.virustotal_suspicious,
             intel.virustotal_harmless,
         ) = f_vt.result()
+        tf_result = f_tf.result()
+        intel.threatfox_status = tf_result["status"]
+        intel.threatfox_malware = tf_result["malware"]
+        intel.web_research = f_web.result()
 
     intel.feeds_checked = ["DNS/IP", "TLS", "RDAP", "HTTP Probe"]
     if intel.urlhaus_status != "unavailable":
         intel.feeds_checked.append("URLhaus (abuse.ch)")
+    if intel.threatfox_status != "unavailable":
+        intel.feeds_checked.append("ThreatFox (abuse.ch)")
+    if intel.web_research.get("checked"):
+        intel.feeds_checked.append("Web Research")
     if intel.virustotal_checked:
         intel.feeds_checked.append("VirusTotal v3")
     return intel
@@ -460,24 +510,60 @@ def inspect_file_deep(
             "wget http",
         )
     )
+    encoded_payload = _detect_encoded_powershell_payload(decoded)
+    infostealer_markers = any(
+        tok in lowered
+        for tok in (
+            "login data",
+            "local state",
+            "cookies.sqlite",
+            "appdata\\roaming\\metamask",
+            "appdata\\roaming\\exodus",
+            "lsass.exe",
+            "sam\\domains",
+            "discord\\local storage",
+        )
+    )
+    shadow_copy_deletion = any(
+        tok in lowered
+        for tok in (
+            "vssadmin delete shadows",
+            "wbadmin delete catalog",
+            "bcdedit /set {default} recoveryenabled no",
+            "wmic shadowcopy delete",
+        )
+    )
+    suspicious_archive_members = _inspect_archive_members(file_bytes, ext)
 
     mb_status = "not_checked"
     mb_sig: str | None = None
+    tf_status = "not_checked"
+    tf_sig: str | None = None
+    web_research: dict[str, Any] = {}
     vt_checked = False
     vt_mal = 0
     vt_susp = 0
     vt_harm = 0
-    feeds_checked = ["Magic Bytes", "Shannon Entropy", "Embedded IOCs"]
+    feeds_checked = ["Magic Bytes", "Shannon Entropy", "Embedded IOCs", "Archive & Payload Scan"]
 
     if allow_network and is_live_osint_enabled() and sha256:
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=4) as pool:
             f_mb = pool.submit(_query_malwarebazaar, sha256)
             f_vt = pool.submit(_query_virustotal_file, sha256)
+            f_tf = pool.submit(query_threatfox_ioc, sha256)
+            f_web = pool.submit(research_web_presence, os.path.splitext(filename)[0])
             mb_status, mb_sig = f_mb.result()
             vt_checked, vt_mal, vt_susp, vt_harm = f_vt.result()
+            tf_res = f_tf.result()
+            tf_status, tf_sig = tf_res["status"], tf_res["malware"]
+            web_research = f_web.result()
 
         if mb_status != "unavailable":
             feeds_checked.append("MalwareBazaar (abuse.ch)")
+        if tf_status != "unavailable":
+            feeds_checked.append("ThreatFox (abuse.ch)")
+        if web_research.get("checked"):
+            feeds_checked.append("Web Research")
         if vt_checked:
             feeds_checked.append("VirusTotal v3")
 
@@ -491,6 +577,13 @@ def inspect_file_deep(
         embedded_ips=embedded_ips,
         macro_markers_found=macro_markers,
         download_cradle_found=download_cradle,
+        encoded_payload_found=encoded_payload,
+        infostealer_markers_found=infostealer_markers,
+        shadow_copy_deletion_found=shadow_copy_deletion,
+        suspicious_archive_members=suspicious_archive_members,
+        threatfox_status=tf_status,
+        threatfox_malware=tf_sig,
+        web_research=web_research,
         malwarebazaar_status=mb_status,
         malwarebazaar_signature=mb_sig,
         virustotal_malicious=vt_mal,
@@ -575,6 +668,30 @@ def build_url_intelligence_report(
                 "detail": f"{live_intel.virustotal_malicious} malicious, {live_intel.virustotal_suspicious} suspicious, {live_intel.virustotal_harmless} harmless engines.",
             }
         )
+    if live_intel.threatfox_status == "listed":
+        matches.append(
+            {
+                "source": "ThreatFox IOC Database (abuse.ch)",
+                "status": "danger_match",
+                "detail": f"Domain/IOC matched malware family: {live_intel.threatfox_malware or 'confirmed IOC'}.",
+            }
+        )
+    elif live_intel.threatfox_status == "clean":
+        matches.append(
+            {
+                "source": "ThreatFox IOC Database (abuse.ch)",
+                "status": "safe_match",
+                "detail": "0 ThreatFox IOC records for this domain.",
+            }
+        )
+    if live_intel.web_research.get("summary"):
+        matches.append(
+            {
+                "source": "Web Presence Research",
+                "status": "safe_match" if brand_info else "warning_match",
+                "detail": str(live_intel.web_research["summary"])[:180],
+            }
+        )
     for sig in trust_signals[:3]:
         matches.append({"source": "Trust Verification", "status": "safe_match", "detail": sig})
     for reason in reasons[:5]:
@@ -589,6 +706,17 @@ def build_url_intelligence_report(
         risk_level=risk_level,
         safe_probability=safe_probability,
     )
+    ai_research = synthesize_ai_verdict(
+        target_type="url",
+        target=url,
+        risk_level=risk_level,
+        score=score,
+        reasons=reasons,
+        trust_signals=trust_signals,
+        provenance=provenance,
+        web_research=live_intel.web_research,
+        allow_llm=is_live_osint_enabled(),
+    )
 
     return {
         "safe_probability": safe_probability,
@@ -597,6 +725,7 @@ def build_url_intelligence_report(
         "provenance": provenance,
         "matches": matches,
         "community_reviews": community_reviews,
+        "ai_research": ai_research,
         "feeds_checked": live_intel.feeds_checked,
     }
 
@@ -672,6 +801,30 @@ def build_file_intelligence_report(
                 "detail": f"Verified signature from {signature.get('publisher')}.",
             }
         )
+    if deep.threatfox_status == "listed":
+        matches.append(
+            {
+                "source": "ThreatFox IOC Database (abuse.ch)",
+                "status": "danger_match",
+                "detail": f"File hash matched ThreatFox malware family: {deep.threatfox_malware or 'confirmed IOC'}.",
+            }
+        )
+    if deep.suspicious_archive_members:
+        matches.append(
+            {
+                "source": "Archive Inner-File Inspection",
+                "status": "danger_match",
+                "detail": f"Suspicious files inside archive: {', '.join(deep.suspicious_archive_members[:4])}.",
+            }
+        )
+    if deep.embedded_urls:
+        matches.append(
+            {
+                "source": "Embedded Network IOCs",
+                "status": "warning_match",
+                "detail": f"Found {len(deep.embedded_urls)} embedded URL(s): {', '.join(deep.embedded_urls[:2])}.",
+            }
+        )
     for sig in trust_signals[:3]:
         matches.append({"source": "Trust Verification", "status": "safe_match", "detail": sig})
     for reason in reasons[:5]:
@@ -684,6 +837,17 @@ def build_file_intelligence_report(
         risk_level=risk_level,
         safe_probability=safe_probability,
     )
+    ai_research = synthesize_ai_verdict(
+        target_type="file",
+        target=filename,
+        risk_level=risk_level,
+        score=score,
+        reasons=reasons,
+        trust_signals=trust_signals,
+        provenance=provenance,
+        web_research=deep.web_research,
+        allow_llm=is_live_osint_enabled(),
+    )
 
     return {
         "safe_probability": safe_probability,
@@ -692,6 +856,7 @@ def build_file_intelligence_report(
         "provenance": provenance,
         "matches": matches,
         "community_reviews": community_reviews,
+        "ai_research": ai_research,
         "feeds_checked": deep.feeds_checked,
     }
 
@@ -922,6 +1087,45 @@ def _shannon_entropy(data: bytes) -> float:
             p = count / total
             entropy -= p * math.log2(p)
     return entropy
+
+
+def _detect_encoded_powershell_payload(decoded_text: str) -> bool:
+    if not decoded_text:
+        return False
+    for b64_candidate in re.findall(r"[A-Za-z0-9+/]{32,}={0,2}", decoded_text)[:6]:
+        try:
+            raw = base64.b64decode(b64_candidate, validate=True)
+        except Exception:
+            continue
+        for encoding in ("utf-16le", "utf-8"):
+            try:
+                text = raw.decode(encoding, errors="ignore").lower()
+            except Exception:
+                continue
+            if any(tok in text for tok in ("iex", "invoke-expression", "downloadstring", "http://", "https://", "wscript")):
+                return True
+    return False
+
+
+def _inspect_archive_members(file_bytes: bytes, ext: str) -> list[str]:
+    if not file_bytes or ext not in {".zip", ".jar", ".docx", ".xlsx", ".pptx", ".apk"}:
+        if not file_bytes.startswith(b"PK\x03\x04"):
+            return []
+    suspicious: list[str] = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+            for info in zf.infolist()[:100]:
+                name = info.filename
+                lowered = name.lower()
+                if lowered.endswith(tuple(_HIGH_RISK_EXTENSIONS)) or lowered.endswith("vbaproject.bin"):
+                    suspicious.append(name)
+                elif "." in lowered.rsplit("/", 1)[-1]:
+                    parts = lowered.rsplit("/", 1)[-1].split(".")
+                    if len(parts) >= 3 and f".{parts[-1]}" in _HIGH_RISK_EXTENSIONS:
+                        suspicious.append(name)
+    except Exception:
+        return []
+    return suspicious[:10]
 
 
 def _dedupe_preserve(items: list[str]) -> list[str]:
