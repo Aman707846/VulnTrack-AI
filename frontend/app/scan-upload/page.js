@@ -167,7 +167,12 @@ export default function ScanUploadPage() {
   const [user, setUser] = useState(null);
   const [scans, setScans] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
-  const [urlValue, setUrlValue] = useState("");
+  const [urlValue, setUrlValue] = useState(() => {
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("url") || "";
+    }
+    return "";
+  });
   const [submitting, setSubmitting] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState("");

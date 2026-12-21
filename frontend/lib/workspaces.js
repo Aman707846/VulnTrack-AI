@@ -174,9 +174,9 @@ export const WORKSPACE_CONFIGS = {
     badgeClass: "border-sky-400/20 bg-sky-500/10 text-sky-100",
     sidebar: [
       { label: "Overview", href: "#overview" },
-      { label: "Personal Modules", href: "#modules" },
-      { label: "Tools", href: "#construction" },
-      { label: "Session", href: "#session" },
+      { label: "Governance", href: "#modules" },
+      { label: "Security Tools", href: "#construction" },
+      { label: "Tenant Settings", href: "#session" },
     ],
     stats: [
       { label: "Open items", value: "08", helper: "Tasks waiting on your review" },
@@ -224,9 +224,9 @@ export const WORKSPACE_CONFIGS = {
     badgeClass: "border-violet-400/20 bg-violet-500/10 text-violet-100",
     sidebar: [
       { label: "Overview", href: "#overview" },
-      { label: "Investigations", href: "#modules" },
-      { label: "Tools", href: "#construction" },
-      { label: "Case Notes", href: "#session" },
+      { label: "Governance", href: "#modules" },
+      { label: "Security Tools", href: "#construction" },
+      { label: "Tenant Settings", href: "#session" },
     ],
     stats: [
       { label: "Queue depth", value: "12", helper: "Alerts ready for triage" },
@@ -274,9 +274,9 @@ export const WORKSPACE_CONFIGS = {
     badgeClass: "border-emerald-400/20 bg-emerald-500/10 text-emerald-100",
     sidebar: [
       { label: "Overview", href: "#overview" },
-      { label: "Team Health", href: "#modules" },
-      { label: "Tools", href: "#construction" },
-      { label: "Reporting", href: "#session" },
+      { label: "Governance", href: "#modules" },
+      { label: "Security Tools", href: "#construction" },
+      { label: "Tenant Settings", href: "#session" },
     ],
     stats: [
       { label: "Active team", value: "18", helper: "Members in the current tenant" },
@@ -325,7 +325,7 @@ export const WORKSPACE_CONFIGS = {
     sidebar: [
       { label: "Overview", href: "#overview" },
       { label: "Governance", href: "#modules" },
-      { label: "Tools", href: "#construction" },
+      { label: "Security Tools", href: "#construction" },
       { label: "Tenant Settings", href: "#session" },
     ],
     stats: [
@@ -374,9 +374,9 @@ export const WORKSPACE_CONFIGS = {
     badgeClass: "border-rose-400/20 bg-rose-500/10 text-rose-100",
     sidebar: [
       { label: "Overview", href: "#overview" },
-      { label: "Platform", href: "#modules" },
-      { label: "Tools", href: "#construction" },
-      { label: "Audit", href: "#session" },
+      { label: "Governance", href: "#modules" },
+      { label: "Security Tools", href: "#construction" },
+      { label: "Tenant Settings", href: "#session" },
     ],
     stats: [
       { label: "Tenants", value: "12", helper: "Organizations onboarded on the platform" },

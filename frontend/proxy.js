@@ -179,7 +179,7 @@ export async function proxy(request) {
     return NextResponse.next();
   }
 
-  if (isPublicPath || pathname === "/") {
+  if (isPublicPath) {
     return applySessionCookies(NextResponse.redirect(new URL(session.workspacePath, request.url)), session);
   }
 

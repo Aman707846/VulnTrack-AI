@@ -1,9 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowRight, Eye, EyeOff, KeyRound, Lock, MailCheck, ShieldCheck, Sparkles, UserPlus } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, KeyRound, Lock, MailCheck, Sparkles, UserPlus } from "lucide-react";
+
+import BrandLogo from "@/app/components/brand-logo";
+import SiteFooter from "@/app/components/site-footer";
 
 import { primaryButtonClassName, secondaryButtonClassName } from "@/app/components/ui";
 import {
@@ -234,58 +238,60 @@ export default function AuthPortal({ mode = "login" }) {
   }
 
   return (
-    <main className="relative min-h-screen overflow-hidden">
-      <div className="pointer-events-none absolute -left-24 -top-28 -z-10 h-[420px] w-[420px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.28),transparent_70%)] blur-[70px]" />
-      <div className="pointer-events-none absolute right-[-120px] top-16 -z-10 h-[380px] w-[380px] rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.24),transparent_70%)] blur-[70px]" />
-      <div className="pointer-events-none absolute bottom-[-120px] left-[14%] -z-10 h-[360px] w-[360px] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.18),transparent_70%)] blur-[72px]" />
+    <div className="flex min-h-screen flex-col">
+      <main className="relative flex-1 overflow-x-hidden">
+        <div className="pointer-events-none absolute -left-24 -top-28 -z-10 h-[420px] w-[420px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.28),transparent_70%)] blur-[70px]" />
+        <div className="pointer-events-none absolute right-[-120px] top-16 -z-10 h-[380px] w-[380px] rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.24),transparent_70%)] blur-[70px]" />
+        <div className="pointer-events-none absolute bottom-[-120px] left-[14%] -z-10 h-[360px] w-[360px] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.18),transparent_70%)] blur-[72px]" />
 
-      <div className="mx-auto grid min-h-screen w-[min(1280px,calc(100%-24px))] items-center gap-5 py-6 lg:grid-cols-[1.08fr_0.92fr] lg:py-10">
-        <motion.section
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: "easeOut" }}
-          className="relative overflow-hidden rounded-[30px] border border-white/10 bg-[linear-gradient(150deg,rgba(19,27,55,0.88),rgba(5,10,22,0.92))] p-7 shadow-[0_30px_100px_rgba(0,0,0,0.45)] backdrop-blur-[28px] lg:p-10"
-        >
-          <div className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
-          <div className="pointer-events-none absolute right-[-40px] top-[-24px] h-52 w-52 rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.22),transparent_70%)] blur-[26px]" />
+        <div className="mx-auto grid w-[min(1280px,calc(100%-24px))] items-center gap-6 py-6 lg:grid-cols-[1.08fr_0.92fr] lg:py-10">
+          <motion.section
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, ease: "easeOut" }}
+            className="order-2 relative overflow-hidden rounded-[30px] border border-white/10 bg-[linear-gradient(150deg,rgba(19,27,55,0.88),rgba(5,10,22,0.92))] p-6 shadow-[0_30px_100px_rgba(0,0,0,0.45)] backdrop-blur-[28px] sm:p-8 lg:order-1 lg:p-10"
+          >
+            <div className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
+            <div className="pointer-events-none absolute right-[-40px] top-[-24px] h-52 w-52 rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.22),transparent_70%)] blur-[26px]" />
 
-          <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="flex flex-col justify-between gap-6">
-              <div className="grid gap-4">
-                <div className="inline-flex w-fit items-center gap-2 rounded-full border border-white/10 bg-white/6 px-4 py-2 text-[0.76rem] font-semibold uppercase tracking-[0.18em] text-[#d9e3ff]">
-                  <ShieldCheck size={14} />
-                  VulnTrack AI
-                </div>
-                <div>
-                  <div className="text-[0.74rem] font-bold uppercase tracking-[0.22em] text-[#9fb4ff]">
-                    {mode === "login" ? "Authentication Portal" : "Workspace Provisioning"}
-                  </div>
-                  <h1 className="mt-3 max-w-[12ch] text-[clamp(2.6rem,5vw,5.2rem)] font-semibold leading-[0.9] tracking-[-0.06em] text-white">
-                    {title}
-                  </h1>
-                  <p className="mt-5 max-w-2xl text-base leading-8 text-[#aebde0]">{subtitle}</p>
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                {copy.map((item, index) => (
-                  <motion.article
-                    key={`${item.title}-${index}`}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.35, delay: 0.05 * index }}
-                    className="rounded-[22px] border border-white/8 bg-white/5 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-                  >
-                    <div className="flex items-center gap-2 text-[0.78rem] font-semibold uppercase tracking-[0.14em] text-[#c9d5ff]">
-                      <Sparkles size={14} />
-                      {index + 1}
+            <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+              <div className="flex min-w-0 flex-col justify-between gap-6">
+                <div className="grid gap-4">
+                  <Link href="/" className="w-fit rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2 transition hover:border-white/20">
+                    <BrandLogo size={34} subtitle="Threat Surveillance" />
+                  </Link>
+                  <div>
+                    <div className="text-[0.74rem] font-bold uppercase tracking-[0.22em] text-[#9fb4ff]">
+                      {mode === "login" ? "Authentication Portal" : "Workspace Provisioning"}
                     </div>
-                    <strong className="mt-3 block text-base font-semibold text-white">{item.title}</strong>
-                    <p className="mt-2 text-sm leading-6 text-[#a8b6d8]">{item.description}</p>
-                  </motion.article>
-                ))}
+                    <h1 className="mt-3 text-[clamp(2.1rem,4.5vw,4.2rem)] font-semibold leading-[0.98] tracking-[-0.05em] text-white">
+                      {title}
+                    </h1>
+                    <p className="mt-4 max-w-2xl text-sm leading-7 text-[#aebde0] sm:text-base">{subtitle}</p>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+                  {copy.map((item, index) => (
+                    <motion.article
+                      key={`${item.title}-${index}`}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.35, delay: 0.05 * index }}
+                      className="min-w-0 rounded-[22px] border border-white/8 bg-white/5 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+                    >
+                      <div className="flex items-center gap-2 text-[0.75rem] font-semibold uppercase tracking-[0.14em] text-[#c9d5ff]">
+                        <Sparkles size={14} className="shrink-0" />
+                        {index + 1}
+                      </div>
+                      <strong className="mt-2.5 block break-words text-sm font-semibold text-white sm:text-base">
+                        {item.title}
+                      </strong>
+                      <p className="mt-1.5 text-xs leading-6 text-[#a8b6d8] sm:text-sm">{item.description}</p>
+                    </motion.article>
+                  ))}
+                </div>
               </div>
-            </div>
 
             <div className="grid gap-4">
               <div className="rounded-[26px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.08),rgba(255,255,255,0.03))] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
@@ -366,7 +372,7 @@ export default function AuthPortal({ mode = "login" }) {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, delay: 0.08, ease: "easeOut" }}
-          className="relative overflow-hidden rounded-[30px] border border-white/10 bg-[linear-gradient(180deg,rgba(16,22,45,0.96),rgba(8,13,28,0.98))] p-6 shadow-[0_30px_100px_rgba(0,0,0,0.44)] backdrop-blur-[28px] lg:p-8"
+          className="order-1 relative overflow-hidden rounded-[30px] border border-white/10 bg-[linear-gradient(180deg,rgba(16,22,45,0.96),rgba(8,13,28,0.98))] p-6 shadow-[0_30px_100px_rgba(0,0,0,0.44)] backdrop-blur-[28px] lg:order-2 lg:p-8"
         >
           <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent" />
           <div className="mb-6">
@@ -642,5 +648,7 @@ export default function AuthPortal({ mode = "login" }) {
         </motion.section>
       </div>
     </main>
+    <SiteFooter />
+    </div>
   );
 }
