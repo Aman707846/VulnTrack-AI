@@ -74,14 +74,14 @@ export default function WorkspaceShell({ user, config, children }) {
           initial={{ opacity: 0, x: -18 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.4, ease: "easeOut" }}
-          className="flex flex-col gap-4 rounded-[28px] border border-white/10 bg-[linear-gradient(180deg,rgba(14,20,40,0.92),rgba(7,10,22,0.94))] p-4 shadow-[0_28px_90px_rgba(0,0,0,0.35)] backdrop-blur-[26px] sm:p-5 lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)] lg:overflow-y-auto"
+          className="sticky top-0 z-40 flex flex-col gap-3 rounded-[24px] border border-white/10 bg-[linear-gradient(180deg,rgba(14,20,40,0.96),rgba(7,10,22,0.96))] p-3.5 shadow-[0_28px_90px_rgba(0,0,0,0.35)] backdrop-blur-[26px] sm:p-4 lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:rounded-[28px] lg:p-5"
         >
           <div className="flex items-center justify-between gap-2">
             <Link
               href="/"
-              className="min-w-0 flex-1 rounded-[20px] border border-white/8 bg-white/5 px-3 py-2.5 transition hover:border-white/16"
+              className="min-w-0 flex-1 rounded-[20px] border border-white/8 bg-white/5 px-3 py-2 transition hover:border-white/16"
             >
-              <BrandLogo size={40} subtitle={config.eyebrow} />
+              <BrandLogo size={36} subtitle={config.eyebrow} />
             </Link>
             <button
               type="button"
@@ -96,7 +96,7 @@ export default function WorkspaceShell({ user, config, children }) {
           </div>
 
           {compactMenuOpen ? (
-            <div className="grid gap-1.5 rounded-[20px] border border-[rgba(115,240,207,0.22)] bg-[rgba(7,14,29,0.9)] p-3">
+            <div className="grid max-h-[65vh] gap-1.5 overflow-y-auto rounded-[20px] border border-[rgba(115,240,207,0.22)] bg-[rgba(7,14,29,0.95)] p-3">
               <div className="px-1 text-[0.68rem] font-bold uppercase tracking-[0.18em] text-vt-accent">
                 All Platform Features
               </div>
@@ -114,14 +114,23 @@ export default function WorkspaceShell({ user, config, children }) {
                   </Link>
                 );
               })}
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={loggingOut}
+                className="mt-1 flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-[#ffdce2] transition hover:bg-white/10 lg:hidden"
+              >
+                <LogOut size={15} className="shrink-0" />
+                <span>{loggingOut ? "Signing out..." : "Logout"}</span>
+              </button>
             </div>
           ) : null}
 
-          <div className="grid gap-2.5 rounded-[22px] border border-white/8 bg-white/5 p-4">
-            <div className="text-[0.72rem] font-bold uppercase tracking-[0.18em] text-[#9fb4ff]">
+          <div className="hidden gap-2 rounded-[20px] border border-white/8 bg-white/5 p-3.5 lg:grid">
+            <div className="text-[0.68rem] font-bold uppercase tracking-[0.18em] text-[#9fb4ff]">
               Session
             </div>
-            <div className="grid gap-1.5 text-xs leading-6 text-[#d9e3ff] sm:text-sm">
+            <div className="grid gap-1 text-xs leading-5 text-[#d9e3ff]">
               <div className="truncate">
                 <span className="text-[#95a6c9]">User:</span> {user?.email || "Loading"}
               </div>
@@ -139,12 +148,12 @@ export default function WorkspaceShell({ user, config, children }) {
             </div>
           </div>
 
-          <nav className="grid gap-2">
+          <nav className="hidden gap-1.5 lg:grid">
             {config.sidebar.map((item) => (
               <Link
                 key={`${config.path}-${item.href}`}
                 href={`${config.path}${item.href}`}
-                className="flex items-center justify-between rounded-[18px] border border-white/8 bg-white/4 px-4 py-3 text-sm text-[#dbe6ff] transition duration-200 hover:-translate-y-0.5 hover:border-[rgba(128,156,255,0.24)] hover:bg-white/6"
+                className="flex items-center justify-between rounded-[16px] border border-white/8 bg-white/4 px-3.5 py-2.5 text-sm text-[#dbe6ff] transition duration-200 hover:-translate-y-0.5 hover:border-[rgba(128,156,255,0.24)] hover:bg-white/6"
               >
                 <span className="truncate">{item.label}</span>
                 <ChevronRight size={15} className="shrink-0 text-[#8ea3d6]" />
@@ -152,7 +161,7 @@ export default function WorkspaceShell({ user, config, children }) {
             ))}
           </nav>
 
-          <div className="mt-auto grid gap-3">
+          <div className="mt-auto hidden gap-2 lg:grid">
             <button
               type="button"
               className={secondaryButtonClassName}

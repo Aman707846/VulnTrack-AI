@@ -149,14 +149,14 @@ export default function AppShell({ user, eyebrow, title, subtitle, status, actio
       />
 
       <div className="grid flex-1 lg:grid-cols-[276px_minmax(0,1fr)]">
-        <aside className="border-b border-vt-line bg-[linear-gradient(180deg,rgba(7,16,31,0.94),rgba(8,17,34,0.88))] p-4 backdrop-blur-[26px] sm:p-5 lg:border-b-0 lg:border-r">
-          <div className="flex flex-col gap-4">
+        <aside className="sticky top-0 z-40 border-b border-vt-line bg-[linear-gradient(180deg,rgba(7,16,31,0.96),rgba(8,17,34,0.92))] p-3.5 backdrop-blur-[26px] sm:p-4 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-5">
+          <div className="flex flex-col gap-3.5">
             <div className="flex items-center justify-between gap-2">
               <Link
                 className="min-w-0 flex-1 rounded-[20px] border border-white/6 bg-white/3 px-3 py-2 transition hover:border-white/15"
                 href="/"
               >
-                <BrandLogo size={40} subtitle="Surveillance Console" />
+                <BrandLogo size={38} subtitle="Surveillance Console" />
               </Link>
               <button
                 type="button"
@@ -170,7 +170,7 @@ export default function AppShell({ user, eyebrow, title, subtitle, status, actio
               </button>
             </div>
 
-            <nav className={cx("gap-1.5 lg:grid", compactMenuOpen ? "grid" : "hidden")}>
+            <nav className={cx("gap-1.5 lg:grid", compactMenuOpen ? "grid max-h-[70vh] overflow-y-auto pr-1" : "hidden")}>
               {allNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = item.match(pathname);
@@ -198,7 +198,7 @@ export default function AppShell({ user, eyebrow, title, subtitle, status, actio
 
         <div className="flex min-w-0 flex-col">
           {compactMenuOpen ? (
-            <div className="hidden border-b border-vt-line bg-[rgba(7,15,30,0.96)] px-6 py-4 backdrop-blur-xl lg:block">
+            <div className="sticky top-0 z-30 hidden border-b border-vt-line bg-[rgba(7,15,30,0.96)] px-6 py-4 backdrop-blur-xl lg:block">
               <div className="mb-2 text-[0.7rem] font-bold uppercase tracking-[0.18em] text-vt-accent">
                 Quick Feature Switcher
               </div>
