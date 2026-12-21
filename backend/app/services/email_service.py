@@ -111,7 +111,7 @@ def send_email(*, to_email: str, subject: str, body_text: str) -> None:
         return
 
     raise EmailDeliveryError(
-        "Email delivery is not configured on the server. Set SMTP_USER and SMTP_PASS (Gmail App Password) or RESEND_API_KEY."
+        "Email delivery is not configured on the server. Set SMTP_USER and SMTP_PASS (Gmail App Password) or RESEND_API_KEY to receive real OTP emails."
     )
 
 

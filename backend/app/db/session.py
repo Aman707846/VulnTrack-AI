@@ -3,7 +3,7 @@ import logging
 import os
 from collections.abc import Generator
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.core.config import DATABASE_URL, DEFAULT_DATABASE_URL
@@ -20,9 +20,21 @@ def _build_engine(url: str):
     connect_args = {}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+        connect_args["timeout"] = 30
     elif url.startswith("postgresql"):
         connect_args["connect_timeout"] = 10
-    return create_engine(url, connect_args=connect_args, pool_pre_ping=True)
+    built = create_engine(url, connect_args=connect_args, pool_pre_ping=True)
+    if url.startswith("sqlite"):
+        @event.listens_for(built, "connect")
+        def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+                cursor.execute("PRAGMA busy_timeout=30000")
+            finally:
+                cursor.close()
+    return built
 
 
 def _init_engine(primary_url: str):
