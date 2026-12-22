@@ -1,8 +1,12 @@
+import os
 import unittest
+from unittest.mock import patch
 
 from backend.app.services.email_service import (
+    EmailDeliveryError,
     generate_otp_code,
     hash_otp_code,
+    send_email,
     validate_real_email,
     verify_otp_hash,
 )
@@ -25,6 +29,21 @@ class EmailOtpServiceTests(unittest.TestCase):
         self.assertTrue(verify_otp_hash("user@gmail.com", "register", code, hashed))
         self.assertFalse(verify_otp_hash("user@gmail.com", "password_reset", code, hashed))
         self.assertFalse(verify_otp_hash("user@gmail.com", "register", "000000", hashed))
+
+    def test_render_ignores_email_dev_mode_without_smtp_or_resend(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "RENDER": "true",
+                "EMAIL_DEV_MODE": "true",
+                "SMTP_USER": "",
+                "SMTP_PASS": "",
+                "RESEND_API_KEY": "",
+            },
+            clear=False,
+        ):
+            with self.assertRaises(EmailDeliveryError):
+                send_email(to_email="user@gmail.com", subject="Test", body_text="Hello")
 
 
 if __name__ == "__main__":

@@ -107,11 +107,13 @@ def send_email(*, to_email: str, subject: str, body_text: str) -> None:
         return
 
     if os.getenv("EMAIL_DEV_MODE", "").lower() in {"1", "true", "yes", "on"}:
-        logger.warning("EMAIL_DEV_MODE active — email to %s | Subject: %s\n%s", to_email, subject, body_text)
-        return
+        is_render = bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID"))
+        if not is_render:
+            logger.warning("EMAIL_DEV_MODE active — email to %s | Subject: %s\n%s", to_email, subject, body_text)
+            return
 
     raise EmailDeliveryError(
-        "Email delivery is not configured on the server. Set SMTP_USER and SMTP_PASS (Gmail App Password) or RESEND_API_KEY to receive real OTP emails."
+        "Email delivery is not configured on Render. Add SMTP_USER + SMTP_PASS (Gmail App Password) or RESEND_API_KEY in Render Environment Variables."
     )
 
 
