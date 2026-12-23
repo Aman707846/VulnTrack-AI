@@ -84,20 +84,21 @@ def send_email(*, to_email: str, subject: str, body_text: str) -> None:
     if "gmail.com" in smtp_host.lower():
         smtp_pass = smtp_pass.replace(" ", "")
     raw_from = (os.getenv("SMTP_FROM") or "").strip()
-    if raw_from and "@" not in raw_from and smtp_user and "@" in smtp_user:
-        smtp_from = f"{raw_from} <{smtp_user}>"
-    else:
-        smtp_from = raw_from or smtp_user or "VulnTrack AI <no-reply@vulntrack.ai>"
-
     if resend_api_key:
+        resend_from = _resolve_resend_from(raw_from)
         _send_via_resend(
             api_key=resend_api_key,
-            from_email=smtp_from,
+            from_email=resend_from,
             to_email=to_email,
             subject=subject,
             body_text=body_text,
         )
         return
+
+    if raw_from and "@" not in raw_from and smtp_user and "@" in smtp_user:
+        smtp_from = f"{raw_from} <{smtp_user}>"
+    else:
+        smtp_from = raw_from or smtp_user or "VulnTrack AI <no-reply@vulntrack.ai>"
 
     if smtp_user and smtp_pass:
         _send_via_smtp(
@@ -249,6 +250,44 @@ def _send_via_smtp(
             f"Failed to send email via SMTP ({host}): {exc}. "
             "If Render Free Tier blocks outbound SMTP, set RESEND_API_KEY (HTTPS) in Render Environment."
         ) from exc
+
+
+_FREE_WEBMAIL_DOMAINS = {
+    "gmail.com",
+    "yahoo.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "icloud.com",
+    "aol.com",
+    "proton.me",
+    "protonmail.com",
+}
+
+
+def _resolve_resend_from(raw_from: str) -> str:
+    """Ensure Resend always receives a valid 'Name <email@domain>' or 'email@domain' sender."""
+    explicit_resend_from = (os.getenv("RESEND_FROM") or "").strip()
+    candidate = explicit_resend_from or (raw_from or "").strip()
+    default_sender = "VulnTrack AI <onboarding@resend.dev>"
+    if not candidate:
+        return default_sender
+
+    # Handle bare '<email@domain>' without display name
+    if candidate.startswith("<") and candidate.endswith(">") and "@" in candidate:
+        inner = candidate[1:-1].strip()
+        candidate = f"VulnTrack AI <{inner}>"
+
+    match = re.search(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", candidate)
+    if not match:
+        return default_sender
+
+    email_addr = match.group(1).lower()
+    domain = email_addr.split("@", 1)[1]
+    if domain in _FREE_WEBMAIL_DOMAINS:
+        return default_sender
+
+    return candidate
 
 
 def _send_via_resend(

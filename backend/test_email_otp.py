@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from backend.app.services.email_service import (
     EmailDeliveryError,
+    _resolve_resend_from,
     generate_otp_code,
     hash_otp_code,
     send_email,
@@ -44,6 +45,14 @@ class EmailOtpServiceTests(unittest.TestCase):
         ):
             with self.assertRaises(EmailDeliveryError):
                 send_email(to_email="user@gmail.com", subject="Test", body_text="Hello")
+
+    def test_resend_from_normalization(self) -> None:
+        with patch.dict(os.environ, {"RESEND_FROM": ""}, clear=False):
+            self.assertEqual(_resolve_resend_from(""), "VulnTrack AI <onboarding@resend.dev>")
+            self.assertEqual(_resolve_resend_from("VulnTrack AI"), "VulnTrack AI <onboarding@resend.dev>")
+            self.assertEqual(_resolve_resend_from("<onboarding@resend.dev>"), "VulnTrack AI <onboarding@resend.dev>")
+            self.assertEqual(_resolve_resend_from("VulnTrack AI <user@gmail.com>"), "VulnTrack AI <onboarding@resend.dev>")
+            self.assertEqual(_resolve_resend_from("VulnTrack AI <no-reply@vulntrack.ai>"), "VulnTrack AI <no-reply@vulntrack.ai>")
 
 
 if __name__ == "__main__":
