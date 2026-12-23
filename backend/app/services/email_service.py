@@ -9,6 +9,8 @@ import os
 import re
 import secrets
 import smtplib
+import socket
+import ssl
 import urllib.error
 import urllib.request
 
@@ -81,7 +83,11 @@ def send_email(*, to_email: str, subject: str, body_text: str) -> None:
     smtp_pass = (os.getenv("SMTP_PASS") or "").strip()
     if "gmail.com" in smtp_host.lower():
         smtp_pass = smtp_pass.replace(" ", "")
-    smtp_from = (os.getenv("SMTP_FROM") or smtp_user or "VulnTrack AI <no-reply@vulntrack.ai>").strip()
+    raw_from = (os.getenv("SMTP_FROM") or "").strip()
+    if raw_from and "@" not in raw_from and smtp_user and "@" in smtp_user:
+        smtp_from = f"{raw_from} <{smtp_user}>"
+    else:
+        smtp_from = raw_from or smtp_user or "VulnTrack AI <no-reply@vulntrack.ai>"
 
     if resend_api_key:
         _send_via_resend(
@@ -170,6 +176,37 @@ def send_password_reset_confirmation_email(*, to_email: str) -> None:
     )
 
 
+def _connect_ipv4(host: str, port: int, timeout: float) -> socket.socket:
+    infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+    last_exc: OSError | None = None
+    for family, socktype, proto, _, sockaddr in infos:
+        sock: socket.socket | None = None
+        try:
+            sock = socket.socket(family, socktype, proto)
+            if timeout is not None:
+                sock.settimeout(timeout)
+            sock.connect(sockaddr)
+            return sock
+        except OSError as exc:
+            last_exc = exc
+            if sock is not None:
+                sock.close()
+    if last_exc is not None:
+        raise last_exc
+    raise OSError(f"Could not resolve IPv4 address for {host}:{port}")
+
+
+class _IPv4SMTP(smtplib.SMTP):
+    def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
+        return _connect_ipv4(host, port, timeout)
+
+
+class _IPv4SMTP_SSL(smtplib.SMTP_SSL):
+    def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
+        raw_sock = _connect_ipv4(host, port, timeout)
+        return self.context.wrap_socket(raw_sock, server_hostname=self._host)
+
+
 def _send_via_smtp(
     *,
     host: str,
@@ -187,29 +224,30 @@ def _send_via_smtp(
     msg["To"] = to_email
     msg.set_content(body_text)
 
+    ssl_ctx = ssl.create_default_context()
     try:
         if port == 465:
-            with smtplib.SMTP_SSL(host, port, timeout=8) as server:
+            with _IPv4SMTP_SSL(host, port, timeout=8, context=ssl_ctx) as server:
                 server.login(user, password)
                 server.send_message(msg)
         else:
             try:
-                with smtplib.SMTP(host, port, timeout=8) as server:
+                with _IPv4SMTP(host, port, timeout=8) as server:
                     server.ehlo()
-                    server.starttls()
+                    server.starttls(context=ssl_ctx)
                     server.ehlo()
                     server.login(user, password)
                     server.send_message(msg)
             except (TimeoutError, OSError):
-                # Render/cloud networks sometimes block port 587; fall back to SSL port 465.
-                with smtplib.SMTP_SSL(host, 465, timeout=8) as server:
+                # Render/cloud networks sometimes block port 587; fall back to SSL port 465 over IPv4.
+                with _IPv4SMTP_SSL(host, 465, timeout=8, context=ssl_ctx) as server:
                     server.login(user, password)
                     server.send_message(msg)
     except Exception as exc:
         logger.exception("SMTP email delivery failed for %s", to_email)
         raise EmailDeliveryError(
             f"Failed to send email via SMTP ({host}): {exc}. "
-            "If Render blocks outbound SMTP, set RESEND_API_KEY (HTTPS) instead."
+            "If Render Free Tier blocks outbound SMTP, set RESEND_API_KEY (HTTPS) in Render Environment."
         ) from exc
 
 

@@ -271,7 +271,7 @@ export default function AuthPortal({ mode = "login" }) {
                   </div>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
                   {copy.map((item, index) => (
                     <motion.article
                       key={`${item.title}-${index}`}
@@ -284,7 +284,7 @@ export default function AuthPortal({ mode = "login" }) {
                         <Sparkles size={14} className="shrink-0" />
                         {index + 1}
                       </div>
-                      <strong className="mt-2.5 block break-words text-sm font-semibold text-white sm:text-base">
+                      <strong className="mt-2.5 block text-sm font-semibold text-white sm:text-base">
                         {item.title}
                       </strong>
                       <p className="mt-1.5 text-xs leading-6 text-[#a8b6d8] sm:text-sm">{item.description}</p>
