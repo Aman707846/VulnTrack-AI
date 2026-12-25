@@ -115,17 +115,18 @@ def create_api_key(
     }
 
 
-@router.delete("/integrations/api-keys/{key_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/integrations/api-keys/{key_id}", status_code=status.HTTP_200_OK)
 def revoke_api_key(
     key_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> None:
+) -> dict[str, bool]:
     record = db.get(ApiKey, key_id)
     if record is None or record.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found.")
     record.is_active = False
     db.commit()
+    return {"deleted": True}
 
 
 def _normalize_domain_input(raw_domain: str) -> str:
@@ -206,17 +207,18 @@ def recheck_watchlist_domain(
     return record
 
 
-@router.delete("/integrations/watchlist/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/integrations/watchlist/{item_id}", status_code=status.HTTP_200_OK)
 def delete_watchlist_domain(
     item_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> None:
+) -> dict[str, bool]:
     record = db.get(WatchlistDomain, item_id)
     if record is None or record.organization_id != current_user.organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Watchlist domain not found.")
     db.delete(record)
     db.commit()
+    return {"deleted": True}
 
 
 @public_api_router.post("/scan")
