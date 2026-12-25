@@ -344,7 +344,15 @@ def verify_register_otp(payload: RegisterOtpVerifyRequest, db: Session = Depends
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
-    email = normalize_email(payload.email)
+    try:
+        email = validate_real_email(payload.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if len(payload.password or "") < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password must be at least 8 characters long.",
+        )
     return _create_user_account(
         db,
         email=email,

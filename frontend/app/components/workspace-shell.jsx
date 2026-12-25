@@ -34,6 +34,7 @@ const ALL_FEATURE_LINKS = [
   { href: "/malware-intelligence", label: "Malware Intel", icon: ShieldAlert },
   { href: "/threat-intelligence", label: "Threat Intel", icon: Radar },
   { href: "/ai-dashboard", label: "AI Copilot", icon: Sparkles },
+  { href: "/surveillance", label: "Watchlist & API", icon: ShieldCheck },
   { href: "/organization", label: "Organization", icon: Building2 },
   { href: "/roles", label: "Roles & RBAC", icon: ShieldCheck },
 ];

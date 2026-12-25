@@ -218,6 +218,42 @@ export async function exchangeGoogleOAuthCode(code) {
   });
 }
 
+export async function fetchApiKeys() {
+  return request("/integrations/api-keys", { cache: "no-store" });
+}
+
+export async function createApiKey(name) {
+  return request("/integrations/api-keys", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function revokeApiKey(keyId) {
+  return request(`/integrations/api-keys/${keyId}`, { method: "DELETE" });
+}
+
+export async function fetchWatchlist() {
+  return request("/integrations/watchlist", { cache: "no-store" });
+}
+
+export async function addWatchlistDomain(domain) {
+  return request("/integrations/watchlist", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ domain }),
+  });
+}
+
+export async function recheckWatchlistDomain(itemId) {
+  return request(`/integrations/watchlist/${itemId}/check`, { method: "POST" });
+}
+
+export async function deleteWatchlistDomain(itemId) {
+  return request(`/integrations/watchlist/${itemId}`, { method: "DELETE" });
+}
+
 export async function logoutUser() {
   return request("/auth/logout", {
     method: "POST",

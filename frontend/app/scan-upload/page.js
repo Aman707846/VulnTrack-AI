@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { FileUp, Globe, LoaderCircle, Sparkles, UploadCloud, X } from "lucide-react";
+import { Download, FileUp, Globe, LoaderCircle, Sparkles, UploadCloud, X } from "lucide-react";
 
 import AppShell from "@/app/components/app-shell";
 import {
@@ -491,8 +491,36 @@ export default function ScanUploadPage() {
                     </p>
                   </div>
 
-                  <div className={cx("inline-flex rounded-full border px-5 py-3 text-sm font-bold uppercase tracking-[0.18em]", resultAccent.badge)}>
-                    {result.risk.label}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className={cx("inline-flex rounded-full border px-5 py-3 text-sm font-bold uppercase tracking-[0.18em]", resultAccent.badge)}>
+                      {result.risk.label}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const report = {
+                          generated_at: new Date().toISOString(),
+                          target: result.targetValue,
+                          target_type: result.targetType,
+                          verdict: result.risk.label,
+                          score: result.score,
+                          reasons: result.reasons,
+                          explanation: buildAiExplanation(result),
+                          intelligence_report: result.intelligenceReport || null,
+                        };
+                        const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `vulntrack-report-${result.id}.json`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/6 px-4 py-3 text-xs font-semibold text-white transition hover:bg-white/12"
+                    >
+                      <Download size={14} />
+                      <span>Export Report</span>
+                    </button>
                   </div>
                 </div>
 

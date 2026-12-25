@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowRight, Eye, EyeOff, KeyRound, Lock, MailCheck, Sparkles, UserPlus } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Lock, Sparkles, UserPlus } from "lucide-react";
 
 import BrandLogo from "@/app/components/brand-logo";
 import SiteFooter from "@/app/components/site-footer";
@@ -13,10 +13,7 @@ import { primaryButtonClassName, secondaryButtonClassName } from "@/app/componen
 import {
   getGoogleLoginUrl,
   loginUser,
-  requestPasswordResetOtp,
-  requestRegisterOtp,
-  resetPasswordWithOtp,
-  verifyRegisterOtp,
+  registerUser,
 } from "@/lib/api";
 import {
   getRegistrationRoleConfig,
@@ -141,10 +138,8 @@ export default function AuthPortal({ mode = "login" }) {
         : "Create a role-aware SaaS account";
   const subtitle =
     mode === "login"
-      ? "Sign in with email and password only. Sessions persist through a long-lived refresh token, and the backend routes you to the correct workspace."
-      : mode === "reset"
-        ? "Enter your registered email or Gmail to receive a 6-digit OTP verification code, then set a new password."
-        : "Choose a role, verify your real email with a 6-digit OTP, and provision your workspace.";
+      ? "Sign in with email and password or Continue with Google. Sessions persist through a long-lived refresh token."
+      : "Choose a role, complete the dynamic fields, and provision your workspace instantly.";
 
   function updateField(name, value) {
     setForm((current) => ({ ...current, [name]: value }));
@@ -165,25 +160,6 @@ export default function AuthPortal({ mode = "login" }) {
     return payload;
   }
 
-  async function handleResendOtp() {
-    setLoading(true);
-    setError("");
-    setNotice("");
-    try {
-      if (mode === "reset") {
-        const res = await requestPasswordResetOtp({ email: form.email });
-        setNotice(res.message);
-      } else {
-        const res = await requestRegisterOtp(buildRegistrationPayload());
-        setNotice(res.message);
-      }
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function handleSubmit(event) {
     event.preventDefault();
     setLoading(true);
@@ -201,34 +177,8 @@ export default function AuthPortal({ mode = "login" }) {
         return;
       }
 
-      if (mode === "reset") {
-        if (!otpStage) {
-          const res = await requestPasswordResetOtp({ email: form.email });
-          setOtpStage(true);
-          setNotice(res.message);
-          return;
-        }
-        await resetPasswordWithOtp({
-          email: form.email,
-          otp_code: form.otp_code.trim(),
-          new_password: form.new_password,
-        });
-        router.replace("/login?reset=1");
-        return;
-      }
-
-      if (!otpStage) {
-        const res = await requestRegisterOtp(buildRegistrationPayload());
-        setOtpStage(true);
-        setNotice(res.message);
-        return;
-      }
-
-      const user = await verifyRegisterOtp({
-        email: form.email,
-        otp_code: form.otp_code.trim(),
-      });
-      setNotice(`Account verified for ${user.email}. Redirecting to login...`);
+      const user = await registerUser(buildRegistrationPayload());
+      setNotice(`Account created for ${user.email}. Redirecting to login...`);
       router.replace("/login?registered=1");
     } catch (requestError) {
       setError(requestError.message);
@@ -384,15 +334,13 @@ export default function AuthPortal({ mode = "login" }) {
             </h2>
             <p className="mt-3 max-w-[58ch] text-sm leading-7 text-[#a9b8da]">
               {mode === "login"
-                ? "Use the email and password registered to your account. Workspace access is derived from the JWT session."
-                : mode === "reset"
-                  ? "Only registered accounts can request a password reset OTP."
-                  : "Enter a valid email or Gmail. You will verify it with a 6-digit OTP before your account is activated."}
+                ? "Use the email and password registered to your account, or sign in with Google."
+                : "Complete the role-specific fields below to create your account immediately."}
             </p>
           </div>
 
           <form className="grid gap-4" onSubmit={handleSubmit}>
-            {mode === "register" && !otpStage ? (
+            {mode === "register" ? (
               <div className="grid gap-2">
                 <label htmlFor="role_code" className="text-[0.78rem] font-bold uppercase tracking-[0.18em] text-[#cfd9ff]">
                   Role
@@ -445,15 +393,6 @@ export default function AuthPortal({ mode = "login" }) {
                   <label htmlFor="password" className="text-[0.78rem] font-bold uppercase tracking-[0.18em] text-[#cfd9ff]">
                     Password
                   </label>
-                  {mode === "login" ? (
-                    <button
-                      type="button"
-                      onClick={() => router.push("/forgot-password")}
-                      className="text-xs font-medium text-[#9fb4ff] hover:text-white"
-                    >
-                      Forgot password?
-                    </button>
-                  ) : null}
                 </div>
                 <div className="relative">
                   <input
@@ -602,13 +541,7 @@ export default function AuthPortal({ mode = "login" }) {
                   ? "Working..."
                   : mode === "login"
                     ? "Enter workspace"
-                    : mode === "reset"
-                      ? otpStage
-                        ? "Reset password"
-                        : "Send reset OTP"
-                      : otpStage
-                        ? "Verify OTP & create account"
-                        : "Send verification OTP"}
+                    : "Create account"}
               </button>
               <button
                 className={secondaryButtonClassName}

@@ -90,6 +90,13 @@ const NAV_ITEMS = [
     icon: Sparkles,
     match: (pathname) => pathname === "/ai-dashboard",
   },
+  {
+    id: "nav-surveillance",
+    href: "/surveillance",
+    label: "Watchlist & API",
+    icon: ShieldCheck,
+    match: (pathname) => pathname === "/surveillance",
+  },
 ];
 
 function cx(...values) {
